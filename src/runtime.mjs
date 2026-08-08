@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, renameSync, statSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as sdk from "../packages/sdk/src/index.ts";
 import { buildTsxRuntimeTree } from "./tsx-runtime.mjs";
 import {
@@ -17,6 +18,8 @@ import { extractManifest, updateManifest, validateManifest } from "./manifest.mj
 import { canonicalIconName } from "../packages/sdk/src/icon-catalog.ts";
 import { readPreferences, writePreferences } from "./preferences.mjs";
 import { validateContractDefinition } from "./widget-contract.mjs";
+
+const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // Receipt: perf/receipts/phase8-worker.json
 const SUPERVISOR_STARTUP_TIMEOUT_MS = 5000;
@@ -248,7 +251,7 @@ function launchNativeSupervisor(root, hostPath) {
     if (error.code !== "ENOENT") throw error;
   }
 
-  const workerScript = process.env.RENDER_WORKER_SCRIPT ?? path.resolve("src/worker.mjs");
+  const workerScript = process.env.RENDER_WORKER_SCRIPT ?? path.join(repositoryRoot, "src/worker.mjs");
   const hostLogPath = path.join(root, ".render", "logs", `host-${supervisorID}.log`);
   const logHandle = openSync(hostLogPath, "a");
   let child;
@@ -1305,17 +1308,17 @@ function validateShadow(value, pathName) {
   if (value.kind !== undefined && !new Set(["outset", "inset", "text"]).has(value.kind)) throw new Error(`${pathName}.kind: must be outset, inset, or text`);
 }
 
-function findHostPath() {
+export function findHostPath(rootDirectory = repositoryRoot) {
   const configured = process.env.RENDER_HOST_PATH;
   if (configured && existsSync(configured)) return configured;
 
   const packaged = [
-    path.resolve(".build/debug/RenderHost.app/Contents/MacOS/RenderHost"),
-    path.resolve(".build/arm64-apple-macosx/debug/RenderHost.app/Contents/MacOS/RenderHost")
+    path.join(rootDirectory, ".build/debug/RenderHost.app/Contents/MacOS/RenderHost"),
+    path.join(rootDirectory, ".build/arm64-apple-macosx/debug/RenderHost.app/Contents/MacOS/RenderHost")
   ].find((candidate) => existsSync(candidate)) ?? null;
   const raw = [
-    path.resolve(".build/debug/RenderHost"),
-    path.resolve(".build/arm64-apple-macosx/debug/RenderHost")
+    path.join(rootDirectory, ".build/debug/RenderHost"),
+    path.join(rootDirectory, ".build/arm64-apple-macosx/debug/RenderHost")
   ].find((candidate) => existsSync(candidate)) ?? null;
 
   return selectHostPath(packaged, raw);

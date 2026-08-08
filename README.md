@@ -67,7 +67,7 @@ swift build
 npm run package:host
 ```
 
-`swift build` produces the development executable at `.build/debug/RenderHost`. `npm run package:host` additionally creates and ad-hoc signs `.build/debug/RenderHost.app`, embedding the macOS usage metadata needed for permission-gated providers such as Reminders. Set `RENDER_SIGNING_IDENTITY` when using a local signing identity. The repository's Node CLI is `bin/render.mjs`; while working from the checkout, invoke it with `node bin/render.mjs`.
+`swift build` produces the development executable at `.build/debug/RenderHost`. `npm run package:host` additionally creates and ad-hoc signs `.build/debug/RenderHost.app`, embedding the macOS usage metadata needed for permission-gated providers such as Reminders. Set `RENDER_SIGNING_IDENTITY` when using a local signing identity. The repository's Node CLI is `bin/render.mjs`; from another directory, invoke it with an absolute checkout path (or use an installed `render` command).
 
 ## Create and run your first widget
 

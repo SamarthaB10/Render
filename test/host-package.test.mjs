@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { selectHostPath } from "../src/runtime.mjs";
+import { findHostPath, selectHostPath } from "../src/runtime.mjs";
 
 test("native host packaging declares the Reminders permission usage description", () => {
   const plist = readFileSync(new URL("../Sources/RenderHost/Info.plist", import.meta.url), "utf8");
@@ -31,6 +31,26 @@ test("runtime selects a newer raw host after swift build over a stale app bundle
     utimesSync(raw, newer, newer);
     assert.equal(selectHostPath(packaged, raw), raw);
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("runtime discovers hosts relative to the Render checkout", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "render-host-root-"));
+  const packaged = path.join(root, ".build", "debug", "RenderHost.app", "Contents", "MacOS", "RenderHost");
+  const configured = process.env.RENDER_HOST_PATH;
+  const currentDirectory = process.cwd();
+  try {
+    delete process.env.RENDER_HOST_PATH;
+    mkdirSync(path.dirname(packaged), { recursive: true });
+    writeFileSync(packaged, "packaged");
+    process.chdir(root);
+    assert.notEqual(findHostPath(), packaged);
+    assert.equal(findHostPath(root), packaged);
+  } finally {
+    process.chdir(currentDirectory);
+    if (configured === undefined) delete process.env.RENDER_HOST_PATH;
+    else process.env.RENDER_HOST_PATH = configured;
     rmSync(root, { recursive: true, force: true });
   }
 });
