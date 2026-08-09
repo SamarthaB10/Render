@@ -9,9 +9,7 @@ import {
   writeFileSync
 } from "node:fs";
 import path from "node:path";
-import { extractManifest, validateManifest } from "./manifest.mjs";
-import { buildRuntimeTree } from "./runtime.mjs";
-import { transpileTsx } from "./tsx-runtime.mjs";
+import { compileWidgetCandidate } from "./widget-candidate.mjs";
 import { CANONICAL_WIDGET_SOURCE } from "../packages/sdk/src/catalog.ts";
 import { readPreferences } from "./preferences.mjs";
 import { persistLifecycleState } from "./lifecycle.mjs";
@@ -183,13 +181,11 @@ export function checkWorkspace(workspace, requestId = randomUUID()) {
   }
 
   const source = readFileSync(widgetPath, "utf8");
-  const diagnostics = validateImports(source);
-  if (diagnostics.length > 0) {
-    return result(requestId, "check", root, false, diagnostics);
-  }
-
   try {
-    transpileTsx(source, widgetPath);
+    const candidate = compileWidgetCandidate({ source, filename: widgetPath, workspace: root });
+    const checked = result(requestId, "check", root, true, []);
+    Object.defineProperty(checked, "candidate", { value: candidate });
+    return checked;
   } catch (error) {
     return result(requestId, "check", root, false, (error.diagnostics ?? [{
       code: error.code ?? "invalid-widget-source",
@@ -201,36 +197,6 @@ export function checkWorkspace(workspace, requestId = randomUUID()) {
       message: diagnostic.message ?? error.message
     })));
   }
-
-  try {
-    const manifest = extractManifest(source);
-    const issues = validateManifest(manifest, { workspace: root });
-    if (issues.length > 0) {
-      return result(requestId, "check", root, false, issues.map((issue) => ({
-        code: "invalid-manifest",
-        path: issue.path,
-        message: issue.message
-      })));
-    }
-  } catch (error) {
-    return result(requestId, "check", root, false, [{
-      code: "invalid-widget-source",
-      path: "widget.tsx",
-      message: error.message
-    }]);
-  }
-
-  try {
-    buildRuntimeTree(source, widgetPath);
-  } catch (error) {
-    return result(requestId, "check", root, false, [{
-      code: error.code ?? "invalid-widget-tree",
-      path: "widget.tsx",
-      message: error.message
-    }]);
-  }
-
-  return result(requestId, "check", root, true, []);
 }
 
 export function statusWorkspace(workspace, requestId = randomUUID()) {
@@ -258,28 +224,6 @@ export function statusWorkspace(workspace, requestId = randomUUID()) {
       message: "metadata must be valid JSON"
     }]);
   }
-}
-
-function validateImports(source) {
-  const diagnostics = [];
-  const imports = [
-    ...source.matchAll(/\bimport\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g),
-    ...source.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)
-  ];
-  for (const match of imports) {
-    if (match[1] !== "@render/sdk") {
-      diagnostics.push({
-        code: "unsupported-import",
-        path: `widget.tsx:${lineNumber(source, match.index)}`,
-        message: "imports must come from @render/sdk"
-      });
-    }
-  }
-  return diagnostics;
-}
-
-function lineNumber(source, index) {
-  return source.slice(0, index).split("\n").length;
 }
 
 function result(requestId, operation, workspace, ok, diagnostics) {

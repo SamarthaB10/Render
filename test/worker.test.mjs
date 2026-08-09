@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
+import { compileWidgetCandidate } from "../src/widget-candidate.mjs";
 import { initWorkspace } from "../src/workspace.mjs";
 
 const workerPath = path.resolve("src/worker.mjs");
@@ -30,10 +31,15 @@ test("worker negotiates the protocol and renders a workspace in a separate proce
       sourcePath: path.join(workspace, "widget.tsx")
     });
     const rendered = await messages.nextMessage();
+    const candidate = compileWidgetCandidate({
+      source: readFileSync(path.join(workspace, "widget.tsx"), "utf8"),
+      filename: path.join(workspace, "widget.tsx"),
+      workspace
+    });
     assert.equal(rendered.kind, "render");
     assert.equal(rendered.messageID, "render-1");
-    assert.equal(rendered.tree.kind, "column");
-    assert.equal(rendered.manifest.name, "System Monitor");
+    assert.deepEqual(rendered.tree, candidate.tree);
+    assert.deepEqual(rendered.manifest, candidate.manifest);
   } finally {
     send(worker, { kind: "shutdown" });
     await waitForExit(worker);

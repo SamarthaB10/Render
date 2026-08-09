@@ -3,8 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
-import { buildRuntimeTree } from "./runtime.mjs";
-import { extractManifest } from "./manifest.mjs";
+import { compileWidgetCandidate } from "./widget-candidate.mjs";
 import { validateContractDefinition } from "./widget-contract.mjs";
 import { RENDER_WORKER_PROTOCOL_VERSION } from "../packages/sdk/src/worker-protocol.ts";
 
@@ -76,8 +75,13 @@ function render(message) {
 
   try {
     const source = readFileSync(sourcePath, "utf8");
-    const tree = buildRuntimeTree(source, sourcePath, { state: message.state, mode: message.mode, size: message.size });
-    const manifest = extractManifest(source);
+    const { manifest, tree } = compileWidgetCandidate({
+      source,
+      filename: sourcePath,
+      state: message.state,
+      mode: message.mode,
+      size: message.size
+    });
     send({ kind: "render", messageID: message.messageID, tree, manifest });
   } catch (error) {
     sendFailure("worker-render-failed", error instanceof Error ? error.message : String(error), message.messageID);
