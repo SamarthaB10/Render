@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { buildRuntimeTree, prepareRun, runWorkspace, watchWorkspace } from "../src/runtime.mjs";
+import { buildRuntimeTree, prepareRun, runWorkspace, stopWorkspace, watchWorkspace } from "../src/runtime.mjs";
+import { readLifecycleReceipts } from "../src/lifecycle.mjs";
 import { initWorkspace, promoteSnapshot, restoreSnapshot, statusWorkspace } from "../src/workspace.mjs";
 
 test("builds a serializable runtime tree from the SDK boundary", () => {
@@ -154,6 +155,57 @@ test("run reports a missing native host instead of claiming the widget is runnin
     const result = runWorkspace(workspace, "request-run", { hostPath: "/nonexistent/RenderHost" });
     assert.equal(result.ok, false);
     assert.equal(result.diagnostics[0].code, "host-not-built");
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test("a superseded host stop intent cannot block a validated relaunch", () => {
+  const workspace = mkdtempSync(path.join(os.tmpdir(), "render-runtime-stop-race-"));
+  try {
+    initWorkspace(workspace, "request-init");
+    const first = runWorkspace(workspace, "request-first", { hostPath: "/bin/echo" });
+    const intentPath = path.join(workspace, ".render/runtime/stop-intent.json");
+    writeFileSync(intentPath, `${JSON.stringify({
+      schemaVersion: 1,
+      event: "widget.stop.requested",
+      requestedAt: "2026-08-08T12:00:00Z",
+      processId: first.processId
+    })}\n`);
+
+    const second = runWorkspace(workspace, "request-second", { hostPath: "/bin/echo" });
+    const status = statusWorkspace(workspace, "request-status");
+
+    assert.equal(second.ok, true);
+    assert.equal(status.ok, true);
+    assert.equal(status.state.running, true);
+    assert.equal(status.state.processId, second.processId);
+    assert.equal(existsSync(intentPath), false);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test("explicit stop remains idempotent when a native stop intent is pending", () => {
+  const workspace = mkdtempSync(path.join(os.tmpdir(), "render-runtime-stop-idempotent-"));
+  try {
+    initWorkspace(workspace, "request-init");
+    const running = runWorkspace(workspace, "request-run", { hostPath: "/bin/echo" });
+    writeFileSync(path.join(workspace, ".render/runtime/stop-intent.json"), `${JSON.stringify({
+      schemaVersion: 1,
+      event: "widget.stop.requested",
+      requestedAt: "2026-08-08T12:00:00Z",
+      processId: running.processId
+    })}\n`);
+
+    const stopped = stopWorkspace(workspace, "request-stop");
+    const stopReceipts = readLifecycleReceipts(workspace)
+      .filter((receipt) => receipt.event === "widget.stop.requested");
+
+    assert.equal(stopped.ok, true);
+    assert.equal(stopped.state.running, false);
+    assert.equal(stopped.state.stopRequested, true);
+    assert.equal(stopReceipts.length, 1);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }

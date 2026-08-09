@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runWorkspace, stopWorkspace } from "./runtime.mjs";
-import { markWorkspaceStopped, statusWorkspace } from "./workspace.mjs";
+import { applyLifecycleEvent } from "./lifecycle.mjs";
+import { statusWorkspace } from "./workspace.mjs";
 
 const REGISTRY_SCHEMA_VERSION = 1;
 const FLEET_SUPERVISOR_SCHEMA_VERSION = 1;
@@ -117,7 +118,11 @@ function reconcileStatus(root, requestId) {
     if (!status.ok || !status.state.running || !status.state.processId) return status;
     if (processIsAlive(status.state.processId)) return status;
 
-    const state = markWorkspaceStopped(root, false, requestId);
+    const state = applyLifecycleEvent(root, {
+      event: "widget.stale.process",
+      requestId,
+      processId: status.state.processId
+    });
     return {
       ...status,
       state,

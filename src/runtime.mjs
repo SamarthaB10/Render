@@ -5,13 +5,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   checkWorkspace,
-  markWorkspaceStopped,
   promoteSnapshot,
   recordFailure,
   restoreSnapshot,
   statusWorkspace
 } from "./workspace.mjs";
-import { persistLifecycleState } from "./lifecycle.mjs";
+import { applyLifecycleEvent } from "./lifecycle.mjs";
 import { updateManifest, validateManifest } from "./manifest.mjs";
 import { readPreferences, writePreferences } from "./preferences.mjs";
 import { compileWidgetCandidate } from "./widget-candidate.mjs";
@@ -112,21 +111,12 @@ export function runWorkspace(workspace, requestId = randomUUID(), options = {}) 
     closeSync(logHandle);
   }
   child.unref();
-  const state = {
-    ...promotion.state,
-    status: "running",
-    running: true,
-    stopRequested: false,
+  applyLifecycleEvent(root, {
+    event: "host.started",
+    requestId,
     processId: child.pid,
     workerProcessId: null,
-    hostLogPath,
-    lastTransitionAt: new Date().toISOString()
-  };
-  updateState(root, { ...state, lifecycleState: "running" }, {
-    requestId,
-    event: "host.started",
-    reason: "native host started with a validated snapshot",
-    to: "running"
+    hostLogPath
   });
   return {
     ...prepared,
@@ -181,22 +171,14 @@ function runSupervisedWorkspace(root, requestId, hostPath) {
 
   stopPreviousHost(root);
   const promotion = promoteSnapshot(root, requestId);
-  const state = {
-    ...promotion.state,
-    status: "running",
-    running: true,
-    stopRequested: false,
+  applyLifecycleEvent(root, {
+    event: "host.started",
+    requestId,
+    supervised: true,
     processId: launched.processId,
     workerProcessId: launched.worker?.processId ?? null,
     workerStatePath: launched.workerStatePath,
-    hostLogPath: launched.hostLogPath,
-    lastTransitionAt: new Date().toISOString()
-  };
-  updateState(root, { ...state, lifecycleState: "running" }, {
-    requestId,
-    event: "host.started",
-    reason: "native supervisor started with a validated snapshot",
-    to: "running"
+    hostLogPath: launched.hostLogPath
   });
   return {
     requestId,
@@ -519,22 +501,13 @@ export function rollbackWorkspace(workspace, version, requestId = randomUUID(), 
       };
     }
     stopPreviousHost(root);
-    updateState(root, {
-      ...restored.state,
-      status: "running",
-      running: true,
-      lifecycleState: "running",
-      stopRequested: false,
+    applyLifecycleEvent(root, {
+      event: "rollback.started",
+      requestId,
       processId: launched.processId,
       workerProcessId: launched.worker?.processId ?? null,
       workerStatePath: launched.workerStatePath,
-      hostLogPath: launched.hostLogPath,
-      lastTransitionAt: new Date().toISOString()
-    }, {
-      requestId,
-      event: "rollback.started",
-      reason: "restored last-known-good snapshot is running",
-      to: "running"
+      hostLogPath: launched.hostLogPath
     });
     return {
       ...restored,
@@ -560,11 +533,12 @@ export function rollbackWorkspace(workspace, version, requestId = randomUUID(), 
     closeSync(logHandle);
   }
   child.unref();
-  updateState(root, { ...restored.state, status: "running", running: true, lifecycleState: "running", stopRequested: false, processId: child.pid, workerProcessId: null, hostLogPath, lastTransitionAt: new Date().toISOString() }, {
-    requestId,
+  applyLifecycleEvent(root, {
     event: "rollback.started",
-    reason: "restored last-known-good snapshot is running",
-    to: "running"
+    requestId,
+    processId: child.pid,
+    workerProcessId: null,
+    hostLogPath
   });
   return { ...restored, running: true, processId: child.pid, hostLogPath };
 }
@@ -587,7 +561,13 @@ export function stopWorkspace(workspace, requestId = randomUUID()) {
     }
   }
 
-  const state = markWorkspaceStopped(root, true, requestId);
+  const state = status.state.stopRequested === true && status.state.running === false
+    ? status.state
+    : applyLifecycleEvent(root, {
+      event: "widget.stop.requested",
+      requestId,
+      ...(processId ? { processId } : {})
+    });
   return {
     requestId,
     operation: "stop",
@@ -661,18 +641,20 @@ function previousVersion(state) {
 }
 
 function stopPreviousHost(root) {
-  const status = statusWorkspace(root);
-  const processId = status.ok ? status.state.processId : null;
+  const metadataPath = path.join(root, ".render/metadata.json");
+  if (!existsSync(metadataPath)) return;
+  let processId;
+  try {
+    processId = JSON.parse(readFileSync(metadataPath, "utf8")).processId;
+  } catch {
+    return;
+  }
   if (!processId || processId === process.pid) return;
   try {
     process.kill(processId);
   } catch (error) {
     if (error.code !== "ESRCH") throw error;
   }
-}
-
-function updateState(root, state, transition = {}) {
-  return persistLifecycleState(root, state, transition);
 }
 
 function writeAtomically(filePath, data) {

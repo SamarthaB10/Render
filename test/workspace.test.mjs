@@ -5,7 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { checkWorkspace, initWorkspace, scaffoldWorkspace, statusWorkspace } from "../src/workspace.mjs";
 import { extractManifest } from "../src/manifest.mjs";
-import { moveWorkspace } from "../src/runtime.mjs";
+import { readLifecycleReceipts } from "../src/lifecycle.mjs";
+import { moveWorkspace, runWorkspace } from "../src/runtime.mjs";
 
 test("init creates an isolated workspace that check and status can inspect", () => {
   const workspace = mkdtempSync(path.join(os.tmpdir(), "render-workspace-"));
@@ -86,6 +87,63 @@ test("check rejects unsupported action names with an agent-readable diagnostic",
       path: "widget.tsx",
       message: "root.action.name: unsupported action 'media.play'; use render sdk describe WidgetActionName"
     }]);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test("status consumes a native stop intent exactly once", () => {
+  const workspace = mkdtempSync(path.join(os.tmpdir(), "render-stop-intent-"));
+  try {
+    initWorkspace(workspace, "request-init");
+    const running = runWorkspace(workspace, "request-run", { hostPath: "/bin/echo" });
+    const intentPath = path.join(workspace, ".render/runtime/stop-intent.json");
+    writeFileSync(intentPath, `${JSON.stringify({
+      schemaVersion: 1,
+      event: "widget.stop.requested",
+      requestedAt: "2026-08-08T12:00:00Z",
+      processId: running.processId
+    })}\n`);
+
+    const first = statusWorkspace(workspace, "request-first-status");
+    const second = statusWorkspace(workspace, "request-second-status");
+    const stopReceipts = readLifecycleReceipts(workspace)
+      .filter((receipt) => receipt.event === "widget.stop.requested");
+
+    assert.equal(first.state.running, false);
+    assert.equal(first.state.stopRequested, true);
+    assert.equal(first.state.processId, null);
+    assert.deepEqual(second.state, first.state);
+    assert.equal(existsSync(intentPath), false);
+    assert.equal(stopReceipts.length, 1);
+    assert.equal(stopReceipts[0].requestId, "request-first-status");
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test("status discards a stop intent from a superseded host process", () => {
+  const workspace = mkdtempSync(path.join(os.tmpdir(), "render-stale-stop-intent-"));
+  try {
+    initWorkspace(workspace, "request-init");
+    const running = runWorkspace(workspace, "request-run", { hostPath: "/bin/echo" });
+    const intentPath = path.join(workspace, ".render/runtime/stop-intent.json");
+    writeFileSync(intentPath, `${JSON.stringify({
+      schemaVersion: 1,
+      event: "widget.stop.requested",
+      requestedAt: "2026-08-08T12:00:00Z",
+      processId: running.processId + 1
+    })}\n`);
+
+    const status = statusWorkspace(workspace, "request-status");
+    const stopReceipts = readLifecycleReceipts(workspace)
+      .filter((receipt) => receipt.event === "widget.stop.requested");
+
+    assert.equal(status.ok, true);
+    assert.equal(status.state.running, true);
+    assert.equal(status.state.processId, running.processId);
+    assert.equal(existsSync(intentPath), false);
+    assert.equal(stopReceipts.length, 0);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }

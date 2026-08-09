@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { parseOptions } from "../bin/render.mjs";
 import { fleetLogs, fleetRelaunch, fleetRun, fleetStatus, fleetStop } from "../src/fleet.mjs";
+import { readLifecycleReceipts } from "../src/lifecycle.mjs";
 import { initWorkspace } from "../src/workspace.mjs";
 
 test("fleet CLI options preserve repeated isolated workspaces", () => {
@@ -101,6 +102,43 @@ test("fleet relaunch restores every registered workspace after a stop", () => {
   }
 });
 
+test("fleet status records a stale process through lifecycle policy", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "render-fleet-stale-process-"));
+  const statePath = path.join(root, "fleet.json");
+  const hostPath = path.join(root, "hold-host.sh");
+  const workspace = path.join(root, "widget");
+
+  try {
+    writeFileSync(hostPath, "#!/bin/sh\nexec sleep 30\n");
+    chmodSync(hostPath, 0o755);
+    initWorkspace(workspace, "request-init");
+    const started = fleetRun([workspace], "request-run", {
+      hostPath,
+      statePath,
+      supervise: false
+    });
+    const processId = started.widgets[0].processId;
+    process.kill(processId);
+    await waitForProcessExit(processId);
+
+    const status = fleetStatus([workspace], "request-status", { statePath });
+    const receipt = readLifecycleReceipts(workspace).at(-1);
+
+    assert.equal(status.ok, true);
+    assert.equal(status.widgets[0].state.lifecycleState, "stopped");
+    assert.equal(status.widgets[0].state.running, false);
+    assert.equal(status.widgets[0].state.stopRequested, false);
+    assert.equal(status.widgets[0].diagnostics[0].code, "stale-process");
+    assert.equal(receipt.event, "widget.stale.process");
+    assert.equal(receipt.requestId, "request-status");
+    assert.equal(receipt.from, "running");
+    assert.equal(receipt.to, "stopped");
+  } finally {
+    fleetStop([workspace], "request-stop", { statePath });
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 });
+  }
+});
+
 test("fleet supervisor restarts one crashed widget without replacing another", async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "render-fleet-supervisor-"));
   const statePath = path.join(root, "fleet.json");
@@ -167,13 +205,11 @@ test("fleet supervisor honors an intentional widget stop without relaunching its
     const firstProcessID = started.widgets[0].processId;
     const secondProcessID = started.widgets[1].processId;
     const firstMetadataPath = path.join(first, ".render/metadata.json");
-    const firstState = JSON.parse(readFileSync(firstMetadataPath, "utf8"));
-    writeFileSync(firstMetadataPath, `${JSON.stringify({
-      ...firstState,
-      status: "stopped",
-      running: false,
-      processId: null,
-      stopRequested: true
+    writeFileSync(path.join(first, ".render/runtime/stop-intent.json"), `${JSON.stringify({
+      schemaVersion: 1,
+      event: "widget.stop.requested",
+      requestedAt: "2026-08-08T12:00:00Z",
+      processId: firstProcessID
     }, null, 2)}\n`);
     process.kill(firstProcessID);
 
@@ -184,9 +220,13 @@ test("fleet supervisor honors an intentional widget stop without relaunching its
 
     const registry = JSON.parse(readFileSync(statePath, "utf8"));
     const sibling = registry.widgets.find((item) => item.workspace === path.resolve(second));
+    fleetStatus([first, second], "request-repeat-status", { statePath });
+    const stopReceipts = readLifecycleReceipts(first)
+      .filter((receipt) => receipt.event === "widget.stop.requested");
     assert.equal(sibling.running, true);
     assert.equal(sibling.processId, secondProcessID);
     assert.equal(JSON.parse(readFileSync(firstMetadataPath, "utf8")).processId, null);
+    assert.equal(stopReceipts.length, 1);
   } finally {
     const stopped = fleetStop([first, second], "request-fleet-stop", { statePath });
     await waitForProcessExit(stopped.supervisor?.processId);

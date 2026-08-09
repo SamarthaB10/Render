@@ -31,7 +31,7 @@ export function applyLifecycleEvent(workspace, event) {
     : event;
   const at = new Date().toISOString();
   const transition = transitionLifecycleState(previous, normalizedEvent, { workspace: root, at });
-  return persistLifecycleState(root, transition.state, {
+  return persistLifecycleTransition(root, transition.state, {
     requestId: normalizedEvent.requestId,
     event: normalizedEvent.event,
     reason: transition.reason,
@@ -41,7 +41,7 @@ export function applyLifecycleEvent(workspace, event) {
   });
 }
 
-export function persistLifecycleState(workspace, nextState, transition = {}) {
+function persistLifecycleTransition(workspace, nextState, transition = {}) {
   const root = path.resolve(workspace);
   const renderRoot = path.join(root, ".render");
   const metadataPath = path.join(renderRoot, "metadata.json");
@@ -89,11 +89,6 @@ export function readLifecycleReceipts(workspace) {
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
-}
-
-export function assertLifecycleTransition(from, to) {
-  assertTransition(from, to);
-  return true;
 }
 
 function assertTransition(from, to) {
