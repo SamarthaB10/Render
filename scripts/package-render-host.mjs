@@ -31,6 +31,15 @@ export function packageRenderHost({ root = repoRoot, configuration: requested = 
   writeFileSync(path.join(contents, "PkgInfo"), "APPL????\n", "utf8");
 
   if (sign) {
+    if (process.platform === "darwin") {
+      const metadataResult = spawnSync("xattr", ["-cr", app], {
+        cwd: root,
+        encoding: "utf8"
+      });
+      if (metadataResult.status !== 0) {
+        return { ok: false, app, diagnostics: [{ code: "metadata-cleanup-failed", path: app, message: metadataResult.stderr.trim() || "failed to clear app metadata before signing" }] };
+      }
+    }
     const signResult = spawnSync("codesign", ["--force", "--deep", "--sign", signingIdentity, app], {
       cwd: root,
       encoding: "utf8"

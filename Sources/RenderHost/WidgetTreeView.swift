@@ -4,10 +4,12 @@ import RenderHostCore
 
 struct WidgetTreeView: View {
     let tree: WidgetTree
+    let path: String
     @ObservedObject var providers: ProviderStore
     let workspace: String?
     let declaredAssets: Set<String>?
     let interactionCoordinator: WidgetInteractionCoordinator
+    @ObservedObject var interactionStore: WidgetInteractionStore
     let theme: RenderTheme
     let usesThemeOverrides: Bool
     var onAction: ((WidgetAction) -> Void)?
@@ -29,10 +31,12 @@ struct WidgetTreeView: View {
 
     init(
         tree: WidgetTree,
+        path: String = "root",
         providers: ProviderStore,
         workspace: String? = nil,
         declaredAssets: Set<String>? = nil,
         interactionCoordinator: WidgetInteractionCoordinator = WidgetInteractionCoordinator(),
+        interactionStore: WidgetInteractionStore,
         theme: RenderTheme = RenderTheme(name: "dark-glass"),
         usesThemeOverrides: Bool = false,
         onAction: ((WidgetAction) -> Void)? = nil,
@@ -40,10 +44,12 @@ struct WidgetTreeView: View {
         parentAxis: WidgetParentAxis? = nil
     ) {
         self.tree = tree
+        self.path = path
         self.providers = providers
         self.workspace = workspace
         self.declaredAssets = declaredAssets
         self.interactionCoordinator = interactionCoordinator
+        self.interactionStore = interactionStore
         self.theme = theme
         self.usesThemeOverrides = usesThemeOverrides
         self.onAction = onAction
@@ -135,7 +141,7 @@ struct WidgetTreeView: View {
         case "column":
             return AnyView(VStack(alignment: horizontalAlignment, spacing: gap) {
                 ForEach(tree.children.indices, id: \.self) { index in
-                    child(tree.children[index], parentAxis: .vertical)
+                    child(tree.children[index], parentAxis: .vertical, path: "\(path).children[\(index)]")
                         .frame(
                             maxHeight: (tree.children[index].style?.flexGrow ?? 0) > 0 ? .infinity : nil,
                             alignment: childAlignment(tree.children[index])
@@ -148,16 +154,18 @@ struct WidgetTreeView: View {
         case "row":
             if tree.style?.flexWrap == "wrap" {
                 return AnyView(WidgetFlowLayout(spacing: gap) {
-                    ForEach(tree.children.indices, id: \.self) { index in child(tree.children[index], parentAxis: .horizontal) }
+                    ForEach(tree.children.indices, id: \.self) { index in child(tree.children[index], parentAxis: .horizontal, path: "\(path).children[\(index)]") }
                 })
             }
             return AnyView(rowContent)
         case "stack":
             return childStack
+        case "glassPanel":
+            return childStack
         case "box":
             return AnyView(VStack(alignment: horizontalAlignment, spacing: gap) {
                 ForEach(tree.children.indices, id: \.self) { index in
-                    child(tree.children[index], parentAxis: .vertical)
+                    child(tree.children[index], parentAxis: .vertical, path: "\(path).children[\(index)]")
                 }
             })
         case "grid":
@@ -167,7 +175,7 @@ struct WidgetTreeView: View {
                 spacing: gap
             ) {
                 ForEach(tree.children.indices, id: \.self) { index in
-                    child(tree.children[index])
+                    child(tree.children[index], path: "\(path).children[\(index)]")
                 }
             })
         case "spacer":
@@ -215,7 +223,7 @@ struct WidgetTreeView: View {
         case "button":
             return AnyView(HStack(spacing: gap) {
                 ForEach(tree.children.indices, id: \.self) { index in
-                    child(tree.children[index])
+                    child(tree.children[index], path: "\(path).children[\(index)]")
                 }
             })
         case "slider":
@@ -238,6 +246,19 @@ struct WidgetTreeView: View {
                 disabled: isDisabled,
                 onDurationChange: stateChange.map { change in { value in change(.number(value)) } }
             ))
+        case "timer":
+            return AnyView(WidgetTimerView(
+                path: path,
+                durationSeconds: tree.durationSeconds ?? 60,
+                style: tree.style,
+                store: interactionStore
+            ))
+        case "taskList":
+            return AnyView(WidgetTaskListView(
+                path: path,
+                defaults: tree.tasks ?? [],
+                store: interactionStore
+            ))
         case "gauge":
             return AnyView(gaugeContent)
         case "progress":
@@ -257,13 +278,15 @@ struct WidgetTreeView: View {
         }
     }
 
-    private func child(_ tree: WidgetTree, parentAxis: WidgetParentAxis? = nil) -> some View {
+    private func child(_ tree: WidgetTree, parentAxis: WidgetParentAxis? = nil, path: String? = nil) -> some View {
         WidgetTreeView(
             tree: tree,
+            path: path ?? self.path,
             providers: providers,
             workspace: workspace,
             declaredAssets: declaredAssets,
             interactionCoordinator: interactionCoordinator,
+            interactionStore: interactionStore,
             theme: theme,
             usesThemeOverrides: usesThemeOverrides,
             onAction: onAction,
@@ -280,7 +303,7 @@ struct WidgetTreeView: View {
     private var childStack: AnyView {
         AnyView(ZStack(alignment: frameAlignment) {
             ForEach(tree.children.indices, id: \.self) { index in
-                child(tree.children[index])
+                child(tree.children[index], path: "\(path).children[\(index)]")
             }
         })
     }
@@ -288,7 +311,7 @@ struct WidgetTreeView: View {
     private var rowContent: some View {
         HStack(alignment: verticalAlignment, spacing: gap) {
             ForEach(tree.children.indices, id: \.self) { index in
-                child(tree.children[index], parentAxis: .horizontal)
+                child(tree.children[index], parentAxis: .horizontal, path: "\(path).children[\(index)]")
                     .frame(
                         maxWidth: (tree.children[index].style?.flexGrow ?? 0) > 0 ? .infinity : nil,
                         alignment: childAlignment(tree.children[index])

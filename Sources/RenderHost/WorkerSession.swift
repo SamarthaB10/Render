@@ -26,6 +26,7 @@ final class WorkerSession {
     private var lastResourceSample: [String: Any]?
     private var renderMode: String
     private var renderSize: WorkerRenderSize?
+    private let renderQueue = DispatchQueue(label: "com.render.host.worker-render")
 
     // Receipt: perf/receipts/phase8-worker.json
     private let maxCPUPercent = 200.0
@@ -57,17 +58,19 @@ final class WorkerSession {
     }
 
     func start() throws -> WidgetTree {
-        shuttingDown = false
-        do {
-            let tree = try launchAndRender()
-            writeTree(tree)
-            writeState(status: "ready", diagnostics: nil)
-            startResourceSampling()
-            return tree
-        } catch {
-            // A failed candidate must not leave a worker running after the supervisor reports failure.
-            stop()
-            throw error
+        try renderQueue.sync {
+            shuttingDown = false
+            do {
+                let tree = try launchAndRender()
+                writeTree(tree)
+                writeState(status: "ready", diagnostics: nil)
+                startResourceSampling()
+                return tree
+            } catch {
+                // A failed candidate must not leave a worker running after the supervisor reports failure.
+                stop()
+                throw error
+            }
         }
     }
 
@@ -98,7 +101,7 @@ final class WorkerSession {
     }
 
     func render(mode: String, size: WorkerRenderSize? = nil, completion: @escaping (Result<WidgetTree, Error>) -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        renderQueue.async { [weak self] in
             guard let self else { return }
             do {
                 self.renderMode = mode

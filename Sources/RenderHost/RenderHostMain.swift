@@ -252,6 +252,7 @@ private struct WidgetTreeContainer: View {
                 workspace: workspace,
                 declaredAssets: declaredAssets,
                 interactionCoordinator: interactionCoordinator,
+                interactionStore: interactionStore,
                 theme: RenderTheme(name: selectedTheme),
                 usesThemeOverrides: preferences.value.theme != nil,
                 onAction: onAction,
