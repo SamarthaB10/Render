@@ -133,21 +133,28 @@ final class WidgetHostSession {
 
     func markIntentionalStop() {
         guard let workspace else { return }
-        let metadataURL = URL(fileURLWithPath: workspace).appendingPathComponent(".render/metadata.json")
-        guard
-            let data = try? Data(contentsOf: metadataURL),
-            var metadata = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else { return }
+        do {
+            try Self.writeStopIntent(
+                workspace: workspace,
+                requestedAt: Date(),
+                processId: ProcessInfo.processInfo.processIdentifier
+            )
+        } catch {
+            NSLog("Render could not record stop intent: %@", error.localizedDescription)
+        }
+    }
 
-        metadata["status"] = "stopped"
-        metadata["running"] = false
-        metadata["stopRequested"] = true
-        metadata["processId"] = NSNull()
-        metadata["workerProcessId"] = NSNull()
-        metadata["workerStatePath"] = NSNull()
-        metadata["lastTransitionAt"] = ISO8601DateFormatter().string(from: Date())
-        guard let nextData = try? JSONSerialization.data(withJSONObject: metadata, options: [.prettyPrinted, .sortedKeys]) else { return }
-        try? nextData.write(to: metadataURL, options: .atomic)
+    static func writeStopIntent(workspace: String, requestedAt: Date, processId: Int32) throws {
+        let runtimeURL = URL(fileURLWithPath: workspace).appendingPathComponent(".render/runtime")
+        try FileManager.default.createDirectory(at: runtimeURL, withIntermediateDirectories: true)
+        let intent = WidgetStopIntent(
+            schemaVersion: 1,
+            event: "widget.stop.requested",
+            requestedAt: ISO8601DateFormatter().string(from: requestedAt),
+            processId: processId
+        )
+        let data = try JSONEncoder().encode(intent)
+        try data.write(to: runtimeURL.appendingPathComponent("stop-intent.json"), options: .atomic)
     }
 
     func initialSize(panel: DesktopWidgetPanel?) -> NSSize {
@@ -236,4 +243,11 @@ final class WidgetHostSession {
     private func preferencesURL(workspace: String) -> URL {
         Self.preferencesURL(workspace: workspace)
     }
+}
+
+private struct WidgetStopIntent: Codable {
+    let schemaVersion: Int
+    let event: String
+    let requestedAt: String
+    let processId: Int32
 }

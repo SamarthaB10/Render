@@ -6,13 +6,14 @@ import {
   rmSync,
   readFileSync,
   renameSync,
+  unlinkSync,
   writeFileSync
 } from "node:fs";
 import path from "node:path";
 import { compileWidgetCandidate } from "./widget-candidate.mjs";
 import { CANONICAL_WIDGET_SOURCE } from "../packages/sdk/src/catalog.ts";
 import { readPreferences } from "./preferences.mjs";
-import { persistLifecycleState } from "./lifecycle.mjs";
+import { applyLifecycleEvent } from "./lifecycle.mjs";
 
 export function initWorkspace(workspace, requestId = randomUUID()) {
   return createWorkspace(workspace, requestId, "init");
@@ -36,24 +37,9 @@ function createWorkspace(workspace, requestId, operation) {
   mkdirSync(path.join(root, "assets"), { recursive: true });
   writeFileSync(widgetPath, CANONICAL_WIDGET_SOURCE, "utf8");
 
-  const state = {
-    schemaVersion: 1,
-    widgetId: randomUUID(),
-    workspace: root,
-    status: "stopped",
-    running: false,
-    stopRequested: false,
-    activeVersion: null,
-    lastKnownGoodVersion: null,
-    successfulVersions: [],
-    processId: null,
-    lastFailure: null
-  };
-  const persistedState = persistLifecycleState(root, state, {
+  const persistedState = applyLifecycleEvent(root, {
     requestId,
-    event: "workspace.created",
-    reason: "workspace initialized",
-    to: "stopped"
+    event: "workspace.created"
   });
 
   return { requestId, operation, workspace: root, ok: true, state: persistedState, diagnostics: [] };
@@ -79,19 +65,10 @@ export function promoteSnapshot(workspace, requestId = randomUUID()) {
   );
   copyAssets(root, snapshotPath);
 
-  const state = readState(root);
-  const nextState = {
-    ...state,
-    activeVersion: version,
-    lastKnownGoodVersion: version,
-    successfulVersions: [...state.successfulVersions, version],
-    lastFailure: null
-  };
-  const persistedState = writeState(root, nextState, {
+  const persistedState = applyLifecycleEvent(root, {
     requestId,
     event: "snapshot.promoted",
-    reason: "validated candidate snapshot was promoted",
-    to: "candidate"
+    version
   });
   return { requestId, operation: "promote", workspace: root, ok: true, version, snapshotPath, state: persistedState, diagnostics: [] };
 }
@@ -113,18 +90,10 @@ export function restoreSnapshot(workspace, version, requestId = randomUUID()) {
   writeAtomically(path.join(runtimeRoot, "manifest.json"), readFileSync(path.join(snapshotPath, "manifest.json")));
   copyAssets(snapshotPath, root);
 
-  const state = readState(root);
-  const nextState = {
-    ...state,
-    activeVersion: version,
-    lastKnownGoodVersion: version,
-    lastFailure: null
-  };
-  const persistedState = writeState(root, nextState, {
+  const persistedState = applyLifecycleEvent(root, {
     requestId,
     event: "snapshot.restored",
-    reason: "last-known-good snapshot restored",
-    to: "recovering"
+    version
   });
   return { requestId, operation: "rollback", workspace: root, ok: true, version, state: persistedState, diagnostics: [] };
 }
@@ -132,40 +101,10 @@ export function restoreSnapshot(workspace, version, requestId = randomUUID()) {
 export function recordFailure(workspace, diagnostics, requestId = randomUUID()) {
   const root = path.resolve(workspace);
   if (!existsSync(path.join(root, ".render", "metadata.json"))) return null;
-  const state = readState(root);
-  const nextState = {
-    ...state,
-    lastFailure: { at: new Date().toISOString(), diagnostics }
-  };
-  return writeState(root, nextState, {
+  return applyLifecycleEvent(root, {
     requestId,
     event: "candidate.failed",
-    reason: "candidate validation or runtime failed",
-    to: "quarantined",
     diagnostics
-  });
-}
-
-export function markWorkspaceStopped(workspace, intentional = false, requestId = randomUUID()) {
-  const root = path.resolve(workspace);
-  const metadataPath = path.join(root, ".render", "metadata.json");
-  if (!existsSync(metadataPath)) return null;
-  const state = readState(root);
-  const nextState = {
-    ...state,
-    status: "stopped",
-    running: false,
-    stopRequested: intentional,
-    processId: null,
-    workerProcessId: null,
-    workerStatePath: null,
-    lastTransitionAt: new Date().toISOString()
-  };
-  return writeState(root, nextState, {
-    requestId,
-    event: intentional ? "widget.stop.requested" : "widget.stale.process",
-    reason: intentional ? "user requested widget stop" : "recorded widget process is no longer running",
-    to: "stopped"
   });
 }
 
@@ -211,19 +150,66 @@ export function statusWorkspace(workspace, requestId = randomUUID()) {
   }
 
   try {
+    consumeStopIntent(root, requestId);
     const state = readState(root);
     const workerStatePath = state.workerStatePath ?? path.join(root, ".render/runtime/worker-state.json");
     const worker = existsSync(workerStatePath)
       ? JSON.parse(readFileSync(workerStatePath, "utf8"))
       : null;
     return { requestId, operation: "status", workspace: root, ok: true, state, worker, preferences: readPreferences(root), diagnostics: [] };
-  } catch {
+  } catch (error) {
     return result(requestId, "status", root, false, [{
-      code: "invalid-metadata",
-      path: ".render/metadata.json",
-      message: "metadata must be valid JSON"
+      code: error.code ?? "invalid-metadata",
+      path: error.path ?? ".render/metadata.json",
+      message: error.code ? error.message : "metadata must be valid JSON"
     }]);
   }
+}
+
+function consumeStopIntent(root, requestId) {
+  const intentPath = path.join(root, ".render/runtime/stop-intent.json");
+  if (!existsSync(intentPath)) return;
+
+  let intent;
+  try {
+    intent = JSON.parse(readFileSync(intentPath, "utf8"));
+  } catch {
+    throw invalidStopIntent("stop intent must be valid JSON");
+  }
+  if (
+    intent?.schemaVersion !== 1 ||
+    intent.event !== "widget.stop.requested" ||
+    typeof intent.requestedAt !== "string" ||
+    !Number.isInteger(intent.processId) ||
+    intent.processId <= 0
+  ) {
+    throw invalidStopIntent(
+      "stop intent requires schemaVersion 1, event widget.stop.requested, requestedAt, and a positive processId"
+    );
+  }
+
+  const state = readState(root);
+  if (state.running === false && state.stopRequested === true) {
+    unlinkSync(intentPath);
+    return;
+  }
+  if (state.processId !== intent.processId) {
+    unlinkSync(intentPath);
+    return;
+  }
+  applyLifecycleEvent(root, {
+    event: intent.event,
+    requestId,
+    processId: intent.processId
+  });
+  unlinkSync(intentPath);
+}
+
+function invalidStopIntent(message) {
+  return Object.assign(new Error(message), {
+    code: "invalid-stop-intent",
+    path: ".render/runtime/stop-intent.json"
+  });
 }
 
 function result(requestId, operation, workspace, ok, diagnostics) {
@@ -246,10 +232,6 @@ function readState(root) {
     ...state,
     successfulVersions: Array.isArray(state.successfulVersions) ? state.successfulVersions : []
   };
-}
-
-function writeState(root, state, transition = {}) {
-  return persistLifecycleState(root, state, transition);
 }
 
 function writeAtomically(filePath, data) {
