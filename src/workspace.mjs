@@ -84,6 +84,11 @@ export function restoreSnapshot(workspace, version, requestId = randomUUID()) {
     }]);
   }
 
+  const state = readState(root);
+  if (!state.successfulVersions.includes(version)) {
+    throw new Error(`snapshot.restored requires a successful version; '${version}' is not recorded`);
+  }
+
   const runtimeRoot = path.join(root, ".render", "runtime");
   writeAtomically(path.join(root, "widget.tsx"), readFileSync(path.join(snapshotPath, "widget.tsx")));
   writeAtomically(path.join(runtimeRoot, "tree.json"), readFileSync(path.join(snapshotPath, "tree.json")));

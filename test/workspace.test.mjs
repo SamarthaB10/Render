@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { checkWorkspace, initWorkspace, scaffoldWorkspace, statusWorkspace } from "../src/workspace.mjs";
+import {
+  checkWorkspace,
+  initWorkspace,
+  restoreSnapshot,
+  scaffoldWorkspace,
+  statusWorkspace
+} from "../src/workspace.mjs";
 import { extractManifest } from "../src/manifest.mjs";
 import { readLifecycleReceipts } from "../src/lifecycle.mjs";
 import { moveWorkspace, runWorkspace } from "../src/runtime.mjs";
@@ -144,6 +150,36 @@ test("status discards a stop intent from a superseded host process", () => {
     assert.equal(status.state.processId, running.processId);
     assert.equal(existsSync(intentPath), false);
     assert.equal(stopReceipts.length, 0);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test("rollback rejects an unrecorded snapshot before changing live files", () => {
+  const workspace = mkdtempSync(path.join(os.tmpdir(), "render-rollback-"));
+  try {
+    initWorkspace(workspace, "request-init");
+    const running = runWorkspace(workspace, "request-run", { hostPath: "/bin/echo" });
+    const snapshotRoot = path.join(workspace, ".render/snapshots");
+    const unrecordedVersion = "snapshot-unrecorded";
+    const unrecordedPath = path.join(snapshotRoot, unrecordedVersion);
+    cpSync(path.join(snapshotRoot, running.activeVersion), unrecordedPath, { recursive: true });
+    writeFileSync(path.join(unrecordedPath, "widget.tsx"), "unrecorded source");
+    writeFileSync(path.join(unrecordedPath, "tree.json"), "{\"kind\":\"unrecorded\"}\n");
+
+    const widgetBefore = readWidget(workspace);
+    const treeBefore = readFileSync(path.join(workspace, ".render/runtime/tree.json"), "utf8");
+    const metadataBefore = readFileSync(path.join(workspace, ".render/metadata.json"), "utf8");
+    const receiptsBefore = readLifecycleReceipts(workspace);
+
+    assert.throws(
+      () => restoreSnapshot(workspace, unrecordedVersion, "request-rollback"),
+      /snapshot\.restored requires a successful version/
+    );
+    assert.equal(readWidget(workspace), widgetBefore);
+    assert.equal(readFileSync(path.join(workspace, ".render/runtime/tree.json"), "utf8"), treeBefore);
+    assert.equal(readFileSync(path.join(workspace, ".render/metadata.json"), "utf8"), metadataBefore);
+    assert.deepEqual(readLifecycleReceipts(workspace), receiptsBefore);
   } finally {
     rmSync(workspace, { recursive: true, force: true });
   }
