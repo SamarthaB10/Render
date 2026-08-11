@@ -45,6 +45,7 @@ The first proof is:
 - The user can drag the generated first-prototype widget, and its screen placement persists.
 - A widget may declare host-owned adjustable sizing. Native resize handles, lock state, responsive mode selection, and size preferences persist separately from widget source.
 - Stateful surfaces use host-owned SDK primitives. `Timer` persists countdown state and provides start/pause/reset controls; `TaskList` persists editable task rows and provides completion, add, remove, and direct text editing.
+- `Calendar` is a host-owned source-backed primitive. Portable widget source names a logical source role; the native host owns local Calendar Collections, range-bounded occurrence expansion, confirmed series or occurrence mutations, and default responsive today/week/month navigation.
 - The widget is a true desktop-layer surface, not a browser or ordinary floating app window.
 
 ### First prototype scope
@@ -261,6 +262,7 @@ The first native renderer implements:
 - `Gauge`
 - Host-owned adjustable sizing and responsive render context (`WidgetAdjustable`, `WidgetRenderContext`).
 - Host-owned stateful controls (`Timer`, `TaskList`, `WidgetTaskItem`) with persisted runtime interaction state.
+- Calendar slice: `Calendar`, `CalendarSourceReference`, `CalendarCollection`, `CalendarItem`, `CalendarSchedule`, and `CalendarRecurrenceRule` provide a native source-independent view. The first source is shared local storage behind a type-erased source seam; EventKit is a later adapter.
 - Productivity foundation slice: native `ScrollView`, persistent multiline `TextEditor`, and stable keyed interaction state for future editable primitives.
 - Stateful editing deepening: `Timer` duration entry and persistence plus `TaskList` reorder and clear-completed operations are host-owned and survive relaunches.
 - Date/time slice: `DateTime` renders localized ISO values, while keyed `DateTimePicker` controls persist user-selected date, time, or combined date-time values.

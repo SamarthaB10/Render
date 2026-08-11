@@ -30,6 +30,7 @@ export const WIDGET_NODE_KINDS = [
   "toggle",
   "timer",
   "taskList",
+  "calendar",
   "shape",
   "icon",
   "image",
@@ -250,6 +251,12 @@ export const WIDGET_CONTRACT_CATALOG = [
     "wireName": "taskList",
     "kind": "primitive",
     "summary": "Editable persistent task list"
+  },
+  {
+    "name": "Calendar",
+    "wireName": "calendar",
+    "kind": "primitive",
+    "summary": "Native responsive calendar backed by a logical Calendar Source role or read-only literal items"
   },
   {
     "name": "Shape",
@@ -691,6 +698,58 @@ export type WidgetTaskItemContract = {
   completed?: boolean;
 };
 
+export type CalendarSourceReferenceContract = {
+  role: string;
+};
+
+export type CalendarCollectionContract = {
+  id: string;
+  title: string;
+  color: string;
+  allowsWrites?: boolean;
+};
+
+export type CalendarTimedScheduleContract = {
+  kind: "timed";
+  start: string;
+  end: string;
+  timeZone: string;
+};
+
+export type CalendarAllDayScheduleContract = {
+  kind: "allDay";
+  startDate: string;
+  endDateExclusive: string;
+};
+
+export type CalendarScheduleContract = CalendarTimedScheduleContract | CalendarAllDayScheduleContract;
+
+export type CalendarRecurrenceEndContract = {
+  kind: "until";
+  date: string;
+} | {
+  kind: "count";
+  count: number;
+};
+
+export type CalendarRecurrenceRuleContract = {
+  frequency: "daily" | "weekly" | "monthly" | "yearly";
+  interval?: number;
+  end?: CalendarRecurrenceEndContract;
+};
+
+export type CalendarItemContract = {
+  id: string;
+  collectionId: string;
+  kind: "event" | "appointment" | "timeBlock";
+  title: string;
+  schedule: CalendarScheduleContract;
+  notes?: string;
+  location?: string;
+  importance?: "low" | "normal" | "high";
+  recurrence?: CalendarRecurrenceRuleContract;
+};
+
 export type WidgetListItemContract = {
   id: string;
   title: string;
@@ -699,7 +758,7 @@ export type WidgetListItemContract = {
 };
 
 export type WidgetNodeContract = {
-  kind: "column" | "row" | "stack" | "box" | "glassPanel" | "mediaCard" | "scrollView" | "spacer" | "divider" | "text" | "textField" | "textArea" | "textEditor" | "dateTime" | "dateTimePicker" | "toggle" | "timer" | "taskList" | "shape" | "icon" | "image" | "button" | "slider" | "countdown" | "gauge" | "progress" | "segmentedProgress" | "spectrum" | "grid" | "gradient" | "texture" | "clip" | "transform" | "list" | "visualizer" | "youtubePlayer";
+  kind: "column" | "row" | "stack" | "box" | "glassPanel" | "mediaCard" | "scrollView" | "spacer" | "divider" | "text" | "textField" | "textArea" | "textEditor" | "dateTime" | "dateTimePicker" | "toggle" | "timer" | "taskList" | "calendar" | "shape" | "icon" | "image" | "button" | "slider" | "countdown" | "gauge" | "progress" | "segmentedProgress" | "spectrum" | "grid" | "gradient" | "texture" | "clip" | "transform" | "list" | "visualizer" | "youtubePlayer";
   key?: string | number;
   children?: WidgetNodeContract[];
   text?: string;
@@ -725,6 +784,10 @@ export type WidgetNodeContract = {
   state?: WidgetStateReferenceContract;
   durationSeconds?: number;
   tasks?: WidgetTaskItemContract[];
+  calendarSource?: CalendarSourceReferenceContract;
+  calendarCollections?: CalendarCollectionContract[];
+  calendarItems?: CalendarItemContract[];
+  selectedDate?: string;
   items?: WidgetListItemContract[];
   videoId?: string;
   allowLinkInput?: boolean;

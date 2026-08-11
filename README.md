@@ -13,7 +13,7 @@ The current reference implementation is a native CPU/RAM widget. It proves the a
 - Native macOS desktop-layer rendering through SwiftUI/AppKit.
 - One active widget per workspace.
 - `widget.tsx` as the readable source of truth.
-- A canonical `@render/sdk` with native layout, content, image, control, task-list, timer, list, progress, provider, action, and typed-style contracts.
+- A canonical `@render/sdk` with native layout, content, image, control, task-list, calendar, timer, list, progress, provider, action, and typed-style contracts.
 - Automatic TSX compilation to a serializable declarative tree; no DOM, HTML, CSS, browser runtime, or webview.
 - Agent-readable SDK discovery through `render sdk list --json` and `render sdk describe <name> --json`.
 - Workspace-scoped validation, running, watch mode, logical movement, snapshots, rollback, and last-known-good recovery.
@@ -22,6 +22,7 @@ The current reference implementation is a native CPU/RAM widget. It proves the a
 - Native dragging and persisted placement for the first prototype.
 - Host-owned adjustable sizing with native resize handles, persisted size and lock state, responsive modes, and a settings-panel mode selector.
 - Host-owned countdown timers and editable task lists with start/pause/reset, duration editing, completion, add/remove, direct editing, reorder, clear-completed, and persisted state.
+- A native `Calendar` primitive with shared local-source storage, source-role collection bindings, recurring series and occurrence editing, conflict visibility, and default responsive today/week/month modes.
 - Native `ScrollView` and persistent multiline `TextEditor` primitives; stateful nodes can use stable keys so user edits survive remixes and reordering.
 - Native `DateTime` display and persistent `DateTimePicker` controls for date, time, or combined date-time values.
 - Generic host-owned account requirements with secure macOS Keychain storage.
@@ -374,7 +375,7 @@ The catalog currently exposes these implemented families:
 - Data and lifecycle: `useProvider`, `useWidgetState`, typed provider states, `widget.refresh`, `widget.reload`, and the worker protocol types.
 - Styles: typed point/fill/fit/percent/fraction sizing, constraints, spacing, flex descriptors, per-corner radius, ordered shadows, typography, overflow, native interaction states, opacity, and semantic tokens.
 - Layout: `Column`, `Row`, `Stack`, `Box`, `GlassPanel`, `MediaCard`, `Spacer`, `Divider`, `ScrollView`, `Grid`.
-- Collections: `List` for static rows or structured provider-backed rows; `TaskList` remains the editable task-specific primitive.
+- Collections: `List` for static rows or structured provider-backed rows, `TaskList` for editable tasks, and `Calendar` for source-owned scheduled items with a native light/dark appearance switch.
 - Media: `YouTubePlayer` for official embedded playback inside a native widget surface; `Artwork` for clipped media; `Visualizer` for honest clock-driven playback response; use a valid 11-character YouTube video ID.
 - Content and visuals: `Text`, editable native `TextField`, native `Toggle`, `Shape`, `Icon`, native asset `Image`.
 - Controls and progress: `Button`, `TransportControls`, `Gauge`, `Progress`.
@@ -406,11 +407,12 @@ The catalog also marks contract-only and planned items. Current limitations are 
 - Spotify requires a local client ID and user consent; without either, the host reports the reason instead of using fake data.
 - One active widget, local development, and a locally built host are the current scope; packaging, notarization, and distribution are future work.
 - `TextField`, `TextArea`, `Toggle`, `Slider`, and `Countdown` support persistent widget-owned state when bound with `useWidgetState(key, initial)`. The host stores JSON-safe values in the widget workspace and restores them before rendering; widget source never writes state files.
-- State bindings currently cover text, text fields, toggles, sliders, countdown duration, gauges, progress, and segmented progress. Collection editing and arbitrary state mutation actions remain planned.
+- State bindings currently cover text, text fields, toggles, sliders, countdown duration, gauges, progress, and segmented progress. Generic collection editing and arbitrary state mutation actions remain planned; `Calendar` provides its own typed source-owned editing lifecycle.
 - Reminders requires native macOS full access. The host keeps EventKit objects and reminder identifiers out of widget source; the packaged host must include `NSRemindersFullAccessUsageDescription` for the system permission prompt.
 - `YouTubePlayer` requires the manifest `network` capability. Set `allowLinkInput: true` to expose a native toggle and persisted link editor in the widget's hover settings panel for `youtube.com` or `youtu.be` links; source code still cannot provide arbitrary HTML, iframe markup, or URLs.
 - One active widget, local development, and a locally packaged host are the current scope; notarization and distribution are future work.
 - `TextField` supports direct editing during the current widget session. `Timer` and `TaskList` provide host-owned persisted interaction state; `TaskList` supports direct task editing, completion, adding, and removal. Use `render sdk describe Timer --json`, `render sdk describe TaskList --json`, and `render sdk describe WidgetTaskItem --json` for the exact contracts.
+- For Calendar widgets, inspect `Calendar`, `CalendarSourceReference`, `CalendarCollection`, `CalendarItem`, `CalendarSchedule`, and `CalendarRecurrenceRule`. A source role uses shared local storage without a filesystem capability; literal collections/items are read-only. Calendar supplies responsive today/week/month modes without manifest boilerplate. EventKit integration remains later work.
 - For Reminders widgets, inspect `reminders`, `reminders.account`, `reminders.items`, `reminders.incompleteCount`, `reminders.next.title`, `reminders.next.dueDate`, and the four `reminders.*` actions before authoring. Use `List(useProvider("reminders.items"))` for native read-only rows, and declare `reminders.read`; add `reminders.write` when the widget edits the user’s lists.
 
 If the catalog cannot express a requested feature, the agent should report the missing contract instead of generating a fake integration or falling back to web technology.

@@ -760,6 +760,15 @@ function validateRuntimeTree(node, pathName, subscriptions, capabilities, accoun
       if (task.completed !== undefined && typeof task.completed !== "boolean") throw new Error(`${pathName}.tasks[${index}].completed: task completion must be boolean`);
     });
   }
+  if (node.kind === "calendar") validateCalendarNode(node, pathName);
+  if (node.kind !== "calendar" && (
+    node.calendarSource !== undefined
+    || node.calendarCollections !== undefined
+    || node.calendarItems !== undefined
+    || node.selectedDate !== undefined
+  )) {
+    throw new Error(`${pathName}: calendar fields may only be used by calendar nodes`);
+  }
   if (node.kind === "list") {
     if (node.provider === undefined && !Array.isArray(node.items)) {
       throw new Error(`${pathName}.items: list nodes require an array of items or a provider`);
@@ -861,6 +870,129 @@ function validateRuntimeTree(node, pathName, subscriptions, capabilities, accoun
   }
   if (node.animation !== undefined) validateAnimation(node.animation, `${pathName}.animation`);
   validateStyle(node.style, `${pathName}.style`);
+}
+
+function validateCalendarNode(node, pathName) {
+  const hasSource = node.calendarSource !== undefined;
+  const hasLiterals = node.calendarCollections !== undefined || node.calendarItems !== undefined;
+  if (hasSource && hasLiterals) {
+    throw new Error(`${pathName}: calendar nodes must use either a source role or literal collections and items, not both`);
+  }
+  if (!hasSource && (!Array.isArray(node.calendarCollections) || !Array.isArray(node.calendarItems))) {
+    throw new Error(`${pathName}: calendar nodes require a source role or literal collections and items`);
+  }
+  if (hasSource && (
+    !node.calendarSource
+    || typeof node.calendarSource !== "object"
+    || typeof node.calendarSource.role !== "string"
+    || node.calendarSource.role.trim().length === 0
+  )) {
+    throw new Error(`${pathName}.calendarSource.role: calendar source role must be non-empty`);
+  }
+  if (node.selectedDate !== undefined && !isISOCalendarDate(node.selectedDate)) {
+    throw new Error(`${pathName}.selectedDate: selectedDate must be a valid ISO calendar date`);
+  }
+
+  const collectionIDs = new Set();
+  for (const [index, collection] of (node.calendarCollections ?? []).entries()) {
+    const collectionPath = `${pathName}.calendarCollections[${index}]`;
+    if (!collection || typeof collection !== "object") throw new Error(`${collectionPath}: calendar collection must be an object`);
+    if (typeof collection.id !== "string" || collection.id.length === 0) throw new Error(`${collectionPath}.id: calendar collection id must be non-empty`);
+    if (collectionIDs.has(collection.id)) throw new Error(`${collectionPath}.id: calendar collection ids must be unique`);
+    collectionIDs.add(collection.id);
+    if (typeof collection.title !== "string" || collection.title.length === 0) throw new Error(`${collectionPath}.title: calendar collection title must be non-empty`);
+    if (typeof collection.color !== "string" || collection.color.length === 0) throw new Error(`${collectionPath}.color: calendar collection color must be non-empty`);
+  }
+
+  const itemIDs = new Set();
+  for (const [index, item] of (node.calendarItems ?? []).entries()) {
+    const itemPath = `${pathName}.calendarItems[${index}]`;
+    if (!item || typeof item !== "object") throw new Error(`${itemPath}: calendar item must be an object`);
+    if (typeof item.id !== "string" || item.id.length === 0) throw new Error(`${itemPath}.id: calendar item id must be non-empty`);
+    if (itemIDs.has(item.id)) throw new Error(`${itemPath}.id: calendar item ids must be unique`);
+    itemIDs.add(item.id);
+    if (!collectionIDs.has(item.collectionId)) throw new Error(`${itemPath}.collectionId: calendar item collectionId must name a declared collection`);
+    if (typeof item.title !== "string" || item.title.length === 0) throw new Error(`${itemPath}.title: calendar item title must be non-empty`);
+    validateCalendarSchedule(item.schedule, `${itemPath}.schedule`);
+    validateCalendarRecurrence(item.recurrence, `${itemPath}.recurrence`);
+    if (item.recurrence?.end?.kind === "until"
+      && item.recurrence.end.date < calendarScheduleStartDate(item.schedule)) {
+      throw new Error(`${itemPath}.recurrence.end.date: calendar recurrence until date must be on or after the first scheduled date`);
+    }
+  }
+}
+
+function calendarScheduleStartDate(schedule) {
+  if (schedule.kind === "allDay") return schedule.startDate;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: schedule.timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date(schedule.start));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function validateCalendarRecurrence(recurrence, pathName) {
+  if (recurrence === undefined) return;
+  if (!recurrence || typeof recurrence !== "object") throw new Error(`${pathName}: calendar recurrence must be an object`);
+  if (!["daily", "weekly", "monthly", "yearly"].includes(recurrence.frequency)) {
+    throw new Error(`${pathName}.frequency: calendar recurrence frequency must be daily, weekly, monthly, or yearly`);
+  }
+  if (recurrence.interval !== undefined && (!Number.isInteger(recurrence.interval) || recurrence.interval < 1)) {
+    throw new Error(`${pathName}.interval: calendar recurrence interval must be an integer greater than zero`);
+  }
+  if (recurrence.end?.kind === "until" && !isISOCalendarDate(recurrence.end.date)) {
+    throw new Error(`${pathName}.end.date: calendar recurrence until date must be a valid ISO calendar date`);
+  }
+  if (recurrence.end?.kind === "count" && (!Number.isInteger(recurrence.end.count) || recurrence.end.count < 1)) {
+    throw new Error(`${pathName}.end.count: calendar recurrence count must be an integer greater than zero`);
+  }
+}
+
+function validateCalendarSchedule(schedule, pathName) {
+  if (!schedule || typeof schedule !== "object") throw new Error(`${pathName}: calendar schedule must be an object`);
+  if (schedule.kind === "timed") {
+    const start = Date.parse(schedule.start);
+    const end = Date.parse(schedule.end);
+    if (!Number.isFinite(start)) throw new Error(`${pathName}.start: timed schedule start must be a valid ISO date-time string`);
+    if (!Number.isFinite(end)) throw new Error(`${pathName}.end: timed schedule end must be a valid ISO date-time string`);
+    if (end <= start) throw new Error(`${pathName}.end: timed schedule end must be after start`);
+    if (!isTimeZone(schedule.timeZone)) throw new Error(`${pathName}.timeZone: timed schedule timeZone must be an IANA time-zone identifier`);
+    return;
+  }
+  if (schedule.kind === "allDay") {
+    if (!isISOCalendarDate(schedule.startDate)) throw new Error(`${pathName}.startDate: all-day schedule startDate must be a valid ISO calendar date`);
+    if (!isISOCalendarDate(schedule.endDateExclusive)) throw new Error(`${pathName}.endDateExclusive: all-day schedule endDateExclusive must be a valid ISO calendar date`);
+    if (schedule.endDateExclusive <= schedule.startDate) throw new Error(`${pathName}.endDateExclusive: all-day schedule endDateExclusive must be after startDate`);
+    return;
+  }
+  throw new Error(`${pathName}.kind: calendar schedule kind must be timed or allDay`);
+}
+
+function isISOCalendarDate(value) {
+  if (typeof value !== "string") return false;
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  if (month < 1 || month > 12) return false;
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day >= 1 && day <= daysInMonth[month - 1];
+}
+
+function isTimeZone(value) {
+  if (typeof value !== "string" || value.length === 0) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value }).format();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function validateStateReference(node, pathName) {

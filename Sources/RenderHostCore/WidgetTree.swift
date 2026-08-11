@@ -785,6 +785,10 @@ public struct WidgetTree: Codable, Equatable, Sendable {
     public let state: WidgetStateReference?
     public let durationSeconds: Int?
     public let tasks: [WidgetTaskItem]?
+    public let calendarSource: CalendarSourceReference?
+    public let calendarCollections: [CalendarCollection]?
+    public let calendarItems: [CalendarItem]?
+    public let selectedDate: String?
     public let items: [WidgetListItem]?
     public let videoId: String?
     public let allowLinkInput: Bool?
@@ -829,6 +833,10 @@ public struct WidgetTree: Codable, Equatable, Sendable {
         state: WidgetStateReference? = nil,
         durationSeconds: Int? = nil,
         tasks: [WidgetTaskItem]? = nil,
+        calendarSource: CalendarSourceReference? = nil,
+        calendarCollections: [CalendarCollection]? = nil,
+        calendarItems: [CalendarItem]? = nil,
+        selectedDate: String? = nil,
         items: [WidgetListItem]? = nil,
         videoId: String? = nil,
         allowLinkInput: Bool? = nil,
@@ -877,6 +885,10 @@ public struct WidgetTree: Codable, Equatable, Sendable {
         self.state = state
         self.durationSeconds = durationSeconds
         self.tasks = tasks
+        self.calendarSource = calendarSource
+        self.calendarCollections = calendarCollections
+        self.calendarItems = calendarItems
+        self.selectedDate = selectedDate
         self.items = items
         self.videoId = videoId
         self.allowLinkInput = allowLinkInput
@@ -894,7 +906,7 @@ public struct WidgetTree: Codable, Equatable, Sendable {
         case kind, key, children, text, provider, style, value, minimum, maximum, step, orientation, name, source, options, action, disabled, columns
         case stops, direction, textureSource, legacyGradientStops = "gradientStops", transform, animation
         case imageFit, imageRepeat, imagePosition, tint, segments, values, state
-        case durationSeconds, tasks, items, videoId, allowLinkInput, autoplay, controls, startSeconds, placeholder, dateTime, dateTimeMode, visualizerMode, visualizerTempo
+        case durationSeconds, tasks, calendarSource, calendarCollections, calendarItems, selectedDate, items, videoId, allowLinkInput, autoplay, controls, startSeconds, placeholder, dateTime, dateTimeMode, visualizerMode, visualizerTempo
     }
 
     public init(from decoder: Decoder) throws {
@@ -959,6 +971,10 @@ public struct WidgetTree: Codable, Equatable, Sendable {
         state = try container.decodeIfPresent(WidgetStateReference.self, forKey: .state)
         durationSeconds = try container.decodeIfPresent(Int.self, forKey: .durationSeconds)
         tasks = try container.decodeIfPresent([WidgetTaskItem].self, forKey: .tasks)
+        calendarSource = try container.decodeIfPresent(CalendarSourceReference.self, forKey: .calendarSource)
+        calendarCollections = try container.decodeIfPresent([CalendarCollection].self, forKey: .calendarCollections)
+        calendarItems = try container.decodeIfPresent([CalendarItem].self, forKey: .calendarItems)
+        selectedDate = try container.decodeIfPresent(String.self, forKey: .selectedDate)
         items = try container.decodeIfPresent([WidgetListItem].self, forKey: .items)
         videoId = try container.decodeIfPresent(String.self, forKey: .videoId)
         allowLinkInput = try container.decodeIfPresent(Bool.self, forKey: .allowLinkInput)
@@ -1004,6 +1020,10 @@ public struct WidgetTree: Codable, Equatable, Sendable {
         try container.encodeIfPresent(state, forKey: .state)
         try container.encodeIfPresent(durationSeconds, forKey: .durationSeconds)
         try container.encodeIfPresent(tasks, forKey: .tasks)
+        try container.encodeIfPresent(calendarSource, forKey: .calendarSource)
+        try container.encodeIfPresent(calendarCollections, forKey: .calendarCollections)
+        try container.encodeIfPresent(calendarItems, forKey: .calendarItems)
+        try container.encodeIfPresent(selectedDate, forKey: .selectedDate)
         try container.encodeIfPresent(items, forKey: .items)
         try container.encodeIfPresent(videoId, forKey: .videoId)
         try container.encodeIfPresent(allowLinkInput, forKey: .allowLinkInput)
@@ -1115,6 +1135,77 @@ public struct WidgetTree: Codable, Equatable, Sendable {
                 }
             } else {
                 issues.append(.init(path: "\(path).tasks", message: "taskList nodes require an array of items"))
+            }
+        }
+        if kind == .calendar {
+            let hasSource = calendarSource != nil
+            let hasLiterals = calendarCollections != nil || calendarItems != nil
+            if hasSource && hasLiterals {
+                issues.append(.init(path: path, message: "calendar nodes must use either a source role or literal collections and items, not both"))
+            } else if !hasSource && (calendarCollections == nil || calendarItems == nil) {
+                issues.append(.init(path: path, message: "calendar nodes require a source role or literal collections and items"))
+            }
+            if calendarSource?.role.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true {
+                issues.append(.init(path: "\(path).calendarSource.role", message: "calendar source role must be non-empty"))
+            }
+            var collectionIDs = Set<String>()
+            for (index, collection) in (calendarCollections ?? []).enumerated() {
+                if collection.id.isEmpty { issues.append(.init(path: "\(path).calendarCollections[\(index)].id", message: "calendar collection id must be non-empty")) }
+                if !collectionIDs.insert(collection.id).inserted { issues.append(.init(path: "\(path).calendarCollections[\(index)].id", message: "calendar collection ids must be unique")) }
+                if collection.title.isEmpty { issues.append(.init(path: "\(path).calendarCollections[\(index)].title", message: "calendar collection title must be non-empty")) }
+                if collection.color.isEmpty { issues.append(.init(path: "\(path).calendarCollections[\(index)].color", message: "calendar collection color must be non-empty")) }
+            }
+            var itemIDs = Set<String>()
+            for (index, item) in (calendarItems ?? []).enumerated() {
+                let itemPath = "\(path).calendarItems[\(index)]"
+                var firstScheduledDate: String?
+                if item.id.isEmpty { issues.append(.init(path: "\(itemPath).id", message: "calendar item id must be non-empty")) }
+                if !itemIDs.insert(item.id).inserted { issues.append(.init(path: "\(itemPath).id", message: "calendar item ids must be unique")) }
+                if item.title.isEmpty { issues.append(.init(path: "\(itemPath).title", message: "calendar item title must be non-empty")) }
+                if calendarCollections != nil && !collectionIDs.contains(item.collectionId) {
+                    issues.append(.init(path: "\(itemPath).collectionId", message: "calendar item collectionId must name a declared collection"))
+                }
+                switch item.schedule {
+                case .timed(let start, let end, let timeZone):
+                    guard let startDate = Self.parseISO8601Date(start), let endDate = Self.parseISO8601Date(end) else {
+                        issues.append(.init(path: "\(itemPath).schedule", message: "timed schedule start and end must be valid ISO date-time strings"))
+                        continue
+                    }
+                    if endDate <= startDate { issues.append(.init(path: "\(itemPath).schedule.end", message: "timed schedule end must be after start")) }
+                    if let zone = TimeZone(identifier: timeZone) {
+                        firstScheduledDate = Self.calendarDateString(startDate, timeZone: zone)
+                    } else {
+                        issues.append(.init(path: "\(itemPath).schedule.timeZone", message: "timed schedule timeZone must be an IANA time-zone identifier"))
+                    }
+                case .allDay(let startDate, let endDateExclusive):
+                    guard let start = Self.parseCalendarDate(startDate), let end = Self.parseCalendarDate(endDateExclusive) else {
+                        issues.append(.init(path: "\(itemPath).schedule", message: "all-day schedule dates must be valid ISO calendar dates"))
+                        continue
+                    }
+                    if end <= start { issues.append(.init(path: "\(itemPath).schedule.endDateExclusive", message: "all-day schedule endDateExclusive must be after startDate")) }
+                    firstScheduledDate = startDate
+                }
+                if let recurrence = item.recurrence {
+                    if recurrence.interval < 1 {
+                        issues.append(.init(path: "\(itemPath).recurrence.interval", message: "calendar recurrence interval must be greater than zero"))
+                    }
+                    switch recurrence.end {
+                    case .until(let date):
+                        if Self.parseCalendarDate(date) == nil {
+                            issues.append(.init(path: "\(itemPath).recurrence.end.date", message: "calendar recurrence until date must be a valid ISO calendar date"))
+                        } else if let firstScheduledDate, date < firstScheduledDate {
+                            issues.append(.init(path: "\(itemPath).recurrence.end.date", message: "calendar recurrence until date must be on or after the first scheduled date"))
+                        }
+                    case .count(let count):
+                        if count < 1 {
+                            issues.append(.init(path: "\(itemPath).recurrence.end.count", message: "calendar recurrence count must be greater than zero"))
+                        }
+                    case nil: break
+                    }
+                }
+            }
+            if let selectedDate, Self.parseCalendarDate(selectedDate) == nil {
+                issues.append(.init(path: "\(path).selectedDate", message: "selectedDate must be a valid ISO calendar date"))
             }
         }
         if kind == .list {
@@ -1276,6 +1367,10 @@ public struct WidgetTree: Codable, Equatable, Sendable {
         if kind != .spectrum && values != nil { issues.append(.init(path: "\(path).values", message: "only spectrum nodes may define values")) }
         if kind != .timer && durationSeconds != nil { issues.append(.init(path: "\(path).durationSeconds", message: "only timer nodes may define durationSeconds")) }
         if kind != .taskList && tasks != nil { issues.append(.init(path: "\(path).tasks", message: "only taskList nodes may define tasks")) }
+        if kind != .calendar && calendarSource != nil { issues.append(.init(path: "\(path).calendarSource", message: "only calendar nodes may define a calendar source")) }
+        if kind != .calendar && calendarCollections != nil { issues.append(.init(path: "\(path).calendarCollections", message: "only calendar nodes may define calendar collections")) }
+        if kind != .calendar && calendarItems != nil { issues.append(.init(path: "\(path).calendarItems", message: "only calendar nodes may define calendar items")) }
+        if kind != .calendar && selectedDate != nil { issues.append(.init(path: "\(path).selectedDate", message: "only calendar nodes may define a selected date")) }
         if kind != .list && items != nil { issues.append(.init(path: "\(path).items", message: "only list nodes may define items")) }
         if kind == .youtubePlayer {
             if videoId == nil && allowLinkInput != true {
@@ -1399,10 +1494,34 @@ public struct WidgetTree: Codable, Equatable, Sendable {
     }
 
     private static func isValidISO8601Date(_ value: String) -> Bool {
+        parseISO8601Date(value) != nil
+    }
+
+    private static func parseISO8601Date(_ value: String) -> Date? {
         let formatter = ISO8601DateFormatter()
-        if formatter.date(from: value) != nil { return true }
+        if let date = formatter.date(from: value) { return date }
         formatter.formatOptions.insert(.withFractionalSeconds)
-        return formatter.date(from: value) != nil
+        return formatter.date(from: value)
+    }
+
+    private static func parseCalendarDate(_ value: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.calendar = Foundation.Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.isLenient = false
+        guard let date = formatter.date(from: value), formatter.string(from: date) == value else { return nil }
+        return date
+    }
+
+    private static func calendarDateString(_ date: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Foundation.Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 
     private func validateSpacing(_ spacing: WidgetSpacing?, path: String, allowNegative: Bool, issues: inout [WidgetTreeValidationIssue]) {
