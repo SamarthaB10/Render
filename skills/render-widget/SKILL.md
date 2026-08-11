@@ -36,7 +36,7 @@ Each described item includes its exact `importPath`, TypeScript `signature`, can
 
 If the request needs something missing—such as a provider, action, or connector whose catalog status is `planned` or `contract-only`—report the exact catalog item and status, explain what host contract is absent, and stop that part of the widget. Do not substitute fake data, a browser fallback, a private native API, or an invented Render API. If the supported design needs network, filesystem, app, account, or other machine access, declare the narrowest capability and ask the user for permission before proceeding.
 
-For the Phase 9 surface, the roadmap families are layout, typography/content, visuals, controls/actions, collections/data, and providers/integrations. The shipped first slice is `Box`, `Spacer`, `Divider`, `Icon`, `Image`, `Button`, `TextField`, `TextArea`, `Toggle`, `Slider`, `Countdown`, `Progress`, `Grid`, `Gradient`, `Texture`, `Clip`, `Transform`, `SegmentedProgress`, `Spectrum`, `Animate`, typed actions/provider states, persistent `useWidgetState`, and the JSX runtime. `TextField`, `TextArea`, `Toggle`, `Slider`, and `Countdown` can write host-owned state when passed a state binding; add/remove collection controls and arbitrary state mutation actions are not yet part of the contract. Treat any item as unavailable until `render sdk list --json` and `render sdk describe ... --json` expose its exact contract and support status.
+For the Phase 9 surface, the roadmap families are layout, typography/content, visuals, controls/actions, collections/data, and providers/integrations. The shipped first slice is `Box`, `Spacer`, `Divider`, `Icon`, `Image`, `Button`, `TextField`, `TextArea`, `Toggle`, `Slider`, `Countdown`, `Progress`, `Grid`, `Gradient`, `Texture`, `Clip`, `Transform`, `SegmentedProgress`, `Spectrum`, `Animate`, typed actions/provider states, persistent `useWidgetState`, and the JSX runtime. `TextField`, `TextArea`, `Toggle`, `Slider`, and `Countdown` can write host-owned state when passed a state binding. Generic collection controls and arbitrary state mutation actions are not part of the contract; the high-level `Calendar` primitive owns its typed Calendar Item and Calendar Collection lifecycle. Treat any item as unavailable until `render sdk list --json` and `render sdk describe ... --json` expose its exact contract and support status.
 
 ### Visual widgets
 
@@ -71,9 +71,34 @@ Column([
 ]);
 ```
 
-The native host restores saved values before rendering and persists edits from bound `TextField`, `TextArea`, `Toggle`, `Slider`, and `Countdown` controls. State is scoped to the widget workspace, accepts only JSON-safe scalar values, and does not require a filesystem capability. If a saved value no longer matches its binding, the host uses the declared initial value so a stale preference cannot prevent relaunch. Use distinct keys for independent values; arbitrary state writes and collection mutation are not yet exposed.
+The native host restores saved values before rendering and persists edits from bound `TextField`, `TextArea`, `Toggle`, `Slider`, and `Countdown` controls. State is scoped to the widget workspace, accepts only JSON-safe scalar values, and does not require a filesystem capability. If a saved value no longer matches its binding, the host uses the declared initial value so a stale preference cannot prevent relaunch. Use distinct keys for independent values; arbitrary state writes are not exposed.
 
-For the Phase 9 surface, the roadmap families are layout, typography/content, visuals, controls/actions, collections/data, and providers/integrations. The shipped first slice includes `Box`, `GlassPanel`, `MediaCard`, `Spacer`, `Divider`, `Icon`, `Image`, `Artwork`, `Button`, `TransportControls`, `TextField`, `TextEditor`, `Toggle`, `Timer`, `TaskList`, `List`, `Visualizer`, `YouTubePlayer`, `ScrollView`, `Progress`, and `Grid`, typed actions/provider states, the JSX runtime, and the host-owned `WidgetAdjustable`/`WidgetRenderContext` contract. `GlassPanel`, `MediaCard`, `Artwork`, `TransportControls`, and `Visualizer` are composable patterns, not private widget code: they inherit Render's semantic theme and accept only documented typed overrides. `Timer`, `TaskList`, and `TextEditor` are host-owned stateful primitives: timers persist countdown state across relaunch, task lists support direct editing, completion, adding, removal, and persistence, and editors persist user text. `List` is the generic read-only collection surface in this slice; use `WidgetListItem` for static rows or a structured provider such as `reminders.items`. `YouTubePlayer` is the explicit network-backed media surface: it accepts a validated YouTube video ID, requires `network` in the manifest, and supports a persisted native link-input toggle through `allowLinkInput`. Use stable keys for stateful nodes so user data survives remixes and reordering. Treat any item as unavailable until `render sdk list --json` and `render sdk describe ... --json` expose its exact contract and support status.
+### Calendar widgets
+
+Use `Calendar` for a native schedule surface. Inspect the primitive and its domain types before authoring:
+
+```bash
+render sdk describe Calendar --json
+render sdk describe CalendarSourceReference --json
+render sdk describe CalendarCollection --json
+render sdk describe CalendarItem --json
+render sdk describe CalendarSchedule --json
+render sdk describe CalendarRecurrenceRule --json
+```
+
+For a writable calendar, declare a portable logical source role:
+
+```tsx
+import { Calendar } from "@render/sdk";
+
+Calendar({ source: { role: "primary" } });
+```
+
+The host binds that role to local Calendar Collections outside `widget.tsx`. Local Calendar Source storage is shared across installed widgets and requires no filesystem capability. The native view owns collection filtering, Calendar Item and Calendar Collection editing, recurring-series versus single-occurrence changes, conflict display, pending writes, and actionable failures. It preserves the selected date while its header cycles `compact` (today), `expanded` (week), and `maximized` (month). Calendar supplies those responsive modes by default; only declare `adjustable.responsive.modes` when the whole Widget needs custom measured bounds.
+
+Use literal `collections` and `items` only for a read-only portable view. Timed schedules require RFC 3339 `start`/`end` instants plus an IANA `timeZone`; all-day schedules use ISO calendar dates and an exclusive `endDateExclusive`. Optional recurrence rules support daily, weekly, monthly, or yearly series with interval, until-date, or occurrence-count endings. The source expands only the visible range and owns exceptions and cancellations. EventKit and Apple Calendar account access are not shipped by this local-source implementation.
+
+For the Phase 9 surface, the roadmap families are layout, typography/content, visuals, controls/actions, collections/data, and providers/integrations. The shipped first slice includes `Box`, `GlassPanel`, `MediaCard`, `Spacer`, `Divider`, `Icon`, `Image`, `Artwork`, `Button`, `TransportControls`, `TextField`, `TextEditor`, `Toggle`, `Timer`, `TaskList`, `Calendar`, `List`, `Visualizer`, `YouTubePlayer`, `ScrollView`, `Progress`, and `Grid`, typed actions/provider states, the JSX runtime, and the host-owned `WidgetAdjustable`/`WidgetRenderContext` contract. `GlassPanel`, `MediaCard`, `Artwork`, `TransportControls`, and `Visualizer` are composable patterns, not private widget code: they inherit Render's semantic theme and accept only documented typed overrides. `Timer`, `TaskList`, `Calendar`, and `TextEditor` are host-owned stateful primitives: timers persist countdown state across relaunch, task lists support direct editing and persistence, calendars use a shared source-owned item lifecycle, and editors persist user text. `List` is the generic read-only collection surface in this slice; use `WidgetListItem` for static rows or a structured provider such as `reminders.items`. `YouTubePlayer` is the explicit network-backed media surface: it accepts a validated YouTube video ID, requires `network` in the manifest, and supports a persisted native link-input toggle through `allowLinkInput`. Use stable keys for stateful nodes so user data survives remixes and reordering. Treat any item as unavailable until `render sdk list --json` and `render sdk describe ... --json` expose its exact contract and support status.
 
 ### Native design system
 

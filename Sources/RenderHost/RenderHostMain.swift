@@ -46,6 +46,8 @@ private final class RenderHostDelegate: NSObject, NSApplicationDelegate {
                     model: contentModel,
                     providers: providers,
                     interactionStore: interactionStore,
+                    calendarSource: hostSession.calendarSource,
+                    calendarBindings: hostSession.calendarBindings,
                     declaredAssets: manifest.assets.map(Set.init),
                     interactionCoordinator: hostSession.interactionCoordinator,
                     onStateChange: { [weak hostSession] key, value in
@@ -69,11 +71,12 @@ private final class RenderHostDelegate: NSObject, NSApplicationDelegate {
                     onModeChange: { [weak panel] mode in
                         var next = preferencesModel.value
                         next.mode = mode
-                        if mode != "auto",
-                           let bounds = manifest.adjustable?.responsive?.modes[mode] {
+                        let manifestBounds = manifest.adjustable?.responsive?.modes[mode].map { ($0.minWidth, $0.minHeight) }
+                        let calendarBounds = CalendarViewMode(rawValue: mode).map(CalendarResponsiveModeDefaults.minimumSize)
+                        if mode != "auto", let bounds = manifestBounds ?? (hostSession.hasCalendar ? calendarBounds : nil) {
                             let size = hostSession.initialSize(panel: panel)
-                            next.width = max(size.width, bounds.minWidth)
-                            next.height = max(size.height, bounds.minHeight)
+                            next.width = max(size.width, bounds.0)
+                            next.height = max(size.height, bounds.1)
                         }
                         preferencesModel.value = next
                         hostSession.savePreferences(next)
@@ -114,7 +117,7 @@ private final class RenderHostDelegate: NSObject, NSApplicationDelegate {
                 )
             )
         )
-        if manifest.adjustable?.enabled == true {
+        if manifest.adjustable?.enabled == true || (hostSession.hasCalendar && panel.supportsResizing) {
             resizeObserver = NotificationCenter.default.addObserver(
                 forName: NSWindow.didResizeNotification,
                 object: panel,
@@ -228,6 +231,8 @@ private struct WidgetTreeContainer: View {
     @ObservedObject var model: WidgetContentModel
     @ObservedObject var providers: ProviderStore
     @ObservedObject var interactionStore: WidgetInteractionStore
+    @ObservedObject var calendarSource: AnyCalendarSource
+    @ObservedObject var calendarBindings: CalendarSourceBindingStore
     let declaredAssets: Set<String>?
     let interactionCoordinator: WidgetInteractionCoordinator
     let onStateChange: (String, WidgetJSONValue) -> Void
@@ -253,9 +258,13 @@ private struct WidgetTreeContainer: View {
                 declaredAssets: declaredAssets,
                 interactionCoordinator: interactionCoordinator,
                 interactionStore: interactionStore,
+                calendarSource: calendarSource,
+                calendarBindings: calendarBindings,
+                calendarMode: effectiveCalendarMode,
                 theme: RenderTheme(name: selectedTheme),
                 usesThemeOverrides: preferences.value.theme != nil,
                 onAction: onAction,
+                onCalendarModeChange: onModeChange,
                 onStateChange: onStateChange
             )
             WidgetSettingsOverlay(
@@ -284,6 +293,28 @@ private struct WidgetTreeContainer: View {
         let selected = preferences.value.theme ?? fallback
         guard let themeConfig else { return selected }
         return themeConfig.options.contains(selected) ? selected : fallback
+    }
+
+    private var effectiveCalendarMode: String {
+        guard preferences.value.mode == "auto" else {
+            return preferences.value.mode
+        }
+        let width = preferences.value.width ?? defaultSize.width
+        let height = preferences.value.height ?? defaultSize.height
+        guard let responsive = adjustable?.responsive else {
+            return containsCalendar(model.tree)
+                ? CalendarResponsiveModeDefaults.mode(width: width, height: height).rawValue
+                : "auto"
+        }
+        return responsive.modes
+            .filter { width >= $0.value.minWidth && height >= $0.value.minHeight }
+            .max { lhs, rhs in
+                (lhs.value.minWidth + lhs.value.minHeight) < (rhs.value.minWidth + rhs.value.minHeight)
+            }?.key ?? responsive.defaultMode
+    }
+
+    private func containsCalendar(_ tree: WidgetTree) -> Bool {
+        tree.kind == .calendar || tree.children.contains(where: containsCalendar)
     }
 
     private var youtubeSettings: YouTubePlayerSettings? {

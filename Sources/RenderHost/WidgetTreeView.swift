@@ -10,9 +10,13 @@ struct WidgetTreeView: View {
     let declaredAssets: Set<String>?
     let interactionCoordinator: WidgetInteractionCoordinator
     @ObservedObject var interactionStore: WidgetInteractionStore
+    @ObservedObject var calendarSource: AnyCalendarSource
+    @ObservedObject var calendarBindings: CalendarSourceBindingStore
+    let calendarMode: String
     let theme: RenderTheme
     let usesThemeOverrides: Bool
     var onAction: ((WidgetAction) -> Void)?
+    var onCalendarModeChange: ((String) -> Void)?
     var onStateChange: ((String, WidgetJSONValue) -> Void)?
     @State private var animationStartDate: Date
     @State private var isHovered = false
@@ -37,9 +41,13 @@ struct WidgetTreeView: View {
         declaredAssets: Set<String>? = nil,
         interactionCoordinator: WidgetInteractionCoordinator = WidgetInteractionCoordinator(),
         interactionStore: WidgetInteractionStore,
+        calendarSource: AnyCalendarSource = AnyCalendarSource(LocalCalendarSource()),
+        calendarBindings: CalendarSourceBindingStore = CalendarSourceBindingStore(workspace: nil),
+        calendarMode: String = "auto",
         theme: RenderTheme = RenderTheme(name: "dark-glass"),
         usesThemeOverrides: Bool = false,
         onAction: ((WidgetAction) -> Void)? = nil,
+        onCalendarModeChange: ((String) -> Void)? = nil,
         onStateChange: ((String, WidgetJSONValue) -> Void)? = nil,
         parentAxis: WidgetParentAxis? = nil
     ) {
@@ -50,9 +58,13 @@ struct WidgetTreeView: View {
         self.declaredAssets = declaredAssets
         self.interactionCoordinator = interactionCoordinator
         self.interactionStore = interactionStore
+        self.calendarSource = calendarSource
+        self.calendarBindings = calendarBindings
+        self.calendarMode = calendarMode
         self.theme = theme
         self.usesThemeOverrides = usesThemeOverrides
         self.onAction = onAction
+        self.onCalendarModeChange = onCalendarModeChange
         self.onStateChange = onStateChange
         self.parentAxis = parentAxis
         _animationStartDate = State(initialValue: Date())
@@ -259,6 +271,32 @@ struct WidgetTreeView: View {
                 defaults: tree.tasks ?? [],
                 store: interactionStore
             ))
+        case "calendar":
+            if let reference = tree.calendarSource {
+                return AnyView(WidgetCalendarView(
+                    sourceRole: reference.role,
+                    selectedDate: tree.selectedDate,
+                    configurationID: calendarConfigurationID,
+                    appearanceStorageKey: calendarAppearanceStorageKey,
+                    requestedMode: calendarMode,
+                    source: calendarSource,
+                    bindings: calendarBindings,
+                    onModeChange: onCalendarModeChange
+                ))
+            }
+            return AnyView(WidgetCalendarView(
+                sourceRole: nil,
+                selectedDate: tree.selectedDate,
+                configurationID: calendarConfigurationID,
+                appearanceStorageKey: calendarAppearanceStorageKey,
+                requestedMode: calendarMode,
+                source: AnyCalendarSource(LiteralCalendarSource(
+                    collections: tree.calendarCollections ?? [],
+                    items: tree.calendarItems ?? []
+                )),
+                bindings: calendarBindings,
+                onModeChange: onCalendarModeChange
+            ))
         case "gauge":
             return AnyView(gaugeContent)
         case "progress":
@@ -278,6 +316,15 @@ struct WidgetTreeView: View {
         }
     }
 
+    private var calendarConfigurationID: String {
+        (try? JSONEncoder().encode(tree).base64EncodedString()) ?? "calendar"
+    }
+
+    private var calendarAppearanceStorageKey: String {
+        let identity = "\(workspace ?? "preview")|\(path)"
+        return "render.calendar.appearance.\(Data(identity.utf8).base64EncodedString())"
+    }
+
     private func child(_ tree: WidgetTree, parentAxis: WidgetParentAxis? = nil, path: String? = nil) -> some View {
         WidgetTreeView(
             tree: tree,
@@ -287,9 +334,13 @@ struct WidgetTreeView: View {
             declaredAssets: declaredAssets,
             interactionCoordinator: interactionCoordinator,
             interactionStore: interactionStore,
+            calendarSource: calendarSource,
+            calendarBindings: calendarBindings,
+            calendarMode: calendarMode,
             theme: theme,
             usesThemeOverrides: usesThemeOverrides,
             onAction: onAction,
+            onCalendarModeChange: onCalendarModeChange,
             onStateChange: onStateChange,
             parentAxis: parentAxis
         )

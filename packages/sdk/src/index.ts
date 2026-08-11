@@ -1,4 +1,10 @@
 import type {
+  CalendarCollectionContract,
+  CalendarItemContract,
+  CalendarRecurrenceEndContract,
+  CalendarRecurrenceRuleContract,
+  CalendarScheduleContract,
+  CalendarSourceReferenceContract,
   ImageSourceContract,
   WidgetActionName,
   WidgetAnchorCorner,
@@ -297,11 +303,32 @@ export interface TimerProps extends WidgetComponentProps {
 }
 
 export type WidgetTaskItem = WidgetTaskItemContract;
+export type CalendarSourceReference = CalendarSourceReferenceContract;
+export type CalendarCollection = CalendarCollectionContract;
+export type CalendarSchedule = CalendarScheduleContract;
+export type CalendarRecurrenceEnd = CalendarRecurrenceEndContract;
+export type CalendarRecurrenceRule = CalendarRecurrenceRuleContract;
+export type CalendarItem = CalendarItemContract;
 export type WidgetListItem = WidgetListItemContract;
 
 export interface TaskListProps extends WidgetComponentProps {
   items: WidgetTaskItem[];
 }
+
+export type CalendarProps = WidgetComponentProps & (
+  | {
+      source: CalendarSourceReference;
+      collections?: never;
+      items?: never;
+      selectedDate?: string;
+    }
+  | {
+      source?: never;
+      collections: CalendarCollection[];
+      items: CalendarItem[];
+      selectedDate?: string;
+    }
+);
 
 export interface ListProps extends WidgetComponentProps {
   items: WidgetListItem[] | ProviderBinding;
@@ -687,6 +714,16 @@ export function TaskList(input: WidgetTaskItem[] | TaskListProps, style?: Widget
     return nodeWithOptionalStyle({ kind: "taskList", tasks: props.items.map(normalizeTask) }, props.style, props.key);
   }
   return nodeWithOptionalStyle({ kind: "taskList", tasks: (input as WidgetTaskItem[]).map(normalizeTask) }, style);
+}
+
+export function Calendar(props: CalendarProps): WidgetNode {
+  return nodeWithOptionalStyle({
+    kind: "calendar",
+    ...(props.source === undefined ? {} : { calendarSource: { role: props.source.role } }),
+    ...(props.collections === undefined ? {} : { calendarCollections: props.collections.map(normalizeCalendarCollection) }),
+    ...(props.items === undefined ? {} : { calendarItems: props.items.map(normalizeCalendarItem) }),
+    ...(props.selectedDate === undefined ? {} : { selectedDate: props.selectedDate })
+  }, props.style, props.key);
 }
 
 export function List(items: WidgetListItem[] | ProviderBinding, style?: WidgetStyle): WidgetNode;
@@ -1151,6 +1188,47 @@ function patternStyle(defaults: WidgetStyle, override?: WidgetStyle): WidgetStyl
 
 function normalizeTask(task: WidgetTaskItem): WidgetTaskItem {
   return { id: task.id, text: task.text, completed: task.completed === true };
+}
+
+function normalizeCalendarCollection(collection: CalendarCollection): CalendarCollection {
+  return {
+    id: collection.id,
+    title: collection.title,
+    color: collection.color,
+    ...(collection.allowsWrites === undefined ? {} : { allowsWrites: collection.allowsWrites })
+  };
+}
+
+function normalizeCalendarItem(item: CalendarItem): CalendarItem {
+  const schedule: CalendarSchedule = item.schedule.kind === "timed"
+    ? {
+        kind: "timed",
+        start: item.schedule.start,
+        end: item.schedule.end,
+        timeZone: item.schedule.timeZone
+      }
+    : {
+        kind: "allDay",
+        startDate: item.schedule.startDate,
+        endDateExclusive: item.schedule.endDateExclusive
+      };
+  return {
+    id: item.id,
+    collectionId: item.collectionId,
+    kind: item.kind,
+    title: item.title,
+    schedule,
+    ...(item.notes === undefined ? {} : { notes: item.notes }),
+    ...(item.location === undefined ? {} : { location: item.location }),
+    ...(item.importance === undefined ? {} : { importance: item.importance }),
+    ...(item.recurrence === undefined ? {} : {
+      recurrence: {
+        frequency: item.recurrence.frequency,
+        ...(item.recurrence.interval === undefined ? {} : { interval: item.recurrence.interval }),
+        ...(item.recurrence.end === undefined ? {} : { end: { ...item.recurrence.end } })
+      }
+    })
+  };
 }
 
 function normalizeListItem(item: WidgetListItem): WidgetListItem {

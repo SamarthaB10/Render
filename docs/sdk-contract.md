@@ -30,6 +30,7 @@ A Widget contains a validated `manifest` and a retained `tree`. A Widget must us
 | `toggle` | Boolean control |
 | `timer` | Persistent countdown timer |
 | `taskList` | Editable persistent task list |
+| `calendar` | Native responsive calendar backed by a logical Calendar Source role or read-only literal items |
 | `shape` | Native geometric shape |
 | `icon` | Native symbol icon |
 | `image` | Asset, URL, or provider-backed image |

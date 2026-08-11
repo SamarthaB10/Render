@@ -7,6 +7,8 @@ final class WidgetHostSession {
     let manifest: RuntimeManifest
     let contentModel: WidgetContentModel
     let interactionStore: WidgetInteractionStore
+    let calendarSource: AnyCalendarSource
+    let calendarBindings: CalendarSourceBindingStore
     let interactionCoordinator: WidgetInteractionCoordinator
     let stateController: WidgetStateController?
     let providers: ProviderStore
@@ -27,8 +29,11 @@ final class WidgetHostSession {
         self.manifest = Self.loadManifest(workspace: workspace)
         let initialPreferences = Self.loadPreferences(workspace: workspace, manifest: manifest)
         self.preferences = WidgetPreferencesModel(initialPreferences)
-        self.contentModel = WidgetContentModel(tree: Self.loadTree(workspace: workspace))
+        let initialTree = Self.loadTree(workspace: workspace)
+        self.contentModel = WidgetContentModel(tree: initialTree)
         self.interactionStore = WidgetInteractionStore(workspace: workspace)
+        self.calendarSource = AnyCalendarSource(LocalCalendarSource())
+        self.calendarBindings = CalendarSourceBindingStore(workspace: workspace)
         self.interactionCoordinator = WidgetInteractionCoordinator()
         self.stateController = workspace.map(WidgetStateController.init)
         self.workerStatePath = statePath
@@ -63,7 +68,12 @@ final class WidgetHostSession {
                 statePath: statePath,
                 treePath: treePath,
                 widgetStatePath: stateController?.url.path,
-                mode: Self.effectiveMode(preferences: initialPreferences, manifest: manifest, size: initialWorkerSize),
+                mode: Self.effectiveMode(
+                    preferences: initialPreferences,
+                    manifest: manifest,
+                    size: initialWorkerSize,
+                    containsCalendar: Self.containsCalendar(initialTree)
+                ),
                 size: WorkerRenderSize(width: initialWorkerSize.width, height: initialWorkerSize.height)
             )
             worker.onTree = { [weak contentModel] tree in
@@ -161,8 +171,20 @@ final class WidgetHostSession {
     }
 
     func effectiveMode(size: NSSize) -> String {
-        Self.effectiveMode(preferences: preferences.value, manifest: manifest, size: size)
+        if preferences.value.mode == "auto",
+           manifest.adjustable?.responsive == nil,
+           hasCalendar {
+            return CalendarResponsiveModeDefaults.mode(width: size.width, height: size.height).rawValue
+        }
+        return Self.effectiveMode(
+            preferences: preferences.value,
+            manifest: manifest,
+            size: size,
+            containsCalendar: hasCalendar
+        )
     }
+
+    var hasCalendar: Bool { Self.containsCalendar(contentModel.tree) }
 
     private static func loadTree(workspace: String?) -> WidgetTree {
         guard
@@ -181,6 +203,10 @@ final class WidgetHostSession {
             )
         }
         return tree
+    }
+
+    private static func containsCalendar(_ tree: WidgetTree) -> Bool {
+        tree.kind == .calendar || tree.children.contains(where: containsCalendar)
     }
 
     private static func loadManifest(workspace: String?) -> RuntimeManifest {
@@ -209,7 +235,15 @@ final class WidgetHostSession {
         return recovered
     }
 
-    private static func effectiveMode(preferences: WidgetPreferences, manifest: RuntimeManifest, size: NSSize) -> String {
+    private static func effectiveMode(
+        preferences: WidgetPreferences,
+        manifest: RuntimeManifest,
+        size: NSSize,
+        containsCalendar: Bool
+    ) -> String {
+        if preferences.mode == "auto", manifest.adjustable?.responsive == nil, containsCalendar {
+            return CalendarResponsiveModeDefaults.mode(width: size.width, height: size.height).rawValue
+        }
         guard preferences.mode == "auto", let responsive = manifest.adjustable?.responsive else {
             return preferences.mode
         }

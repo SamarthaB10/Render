@@ -270,6 +270,21 @@ const SDK_CATALOG_DETAILS: SdkCatalogItem[] = [
     notes: ["The native renderer owns task editing, completion, adding, removal, reordering, clear-completed, and persistence."]
   },
   {
+    name: "Calendar",
+    kind: "primitive",
+    summary: "Native Calendar View with responsive today, week, and month modes",
+    importPath: SDK_PACKAGE,
+    signature: "Calendar(props: CalendarProps): WidgetNode",
+    inputs: ["source", "collections", "items", "selectedDate", "style"],
+    example: 'Calendar({ source: { role: "primary" }, selectedDate: "2026-08-10" })',
+    status: "implemented",
+    notes: [
+      "Use a logical source role for writable local Calendar Items; installed source bindings remain outside portable Widget source.",
+      "Alternatively pass literal collections and items for a read-only Calendar View.",
+      "The native header uses compact/today, expanded/week, and maximized/month modes and preserves the selected date."
+    ]
+  },
+  {
     name: "List",
     kind: "primitive",
     summary: "Native read-only list of static rows or structured provider rows",
@@ -1066,6 +1081,57 @@ const SDK_CATALOG_DETAILS: SdkCatalogItem[] = [
     example: 'const task: WidgetTaskItem = { id: "read", text: "Read chapter 3" }',
     status: "implemented",
     notes: ["TaskList owns editing, completion, adding, and persistence; widget source supplies defaults."]
+  },
+  {
+    name: "CalendarSourceReference",
+    kind: "type",
+    summary: "Portable logical role resolved to installed Calendar Collections by the host",
+    importPath: SDK_PACKAGE,
+    signature: "interface CalendarSourceReference { role: string }",
+    fields: ["role"],
+    example: 'const source: CalendarSourceReference = { role: "primary" }',
+    status: "implemented"
+  },
+  {
+    name: "CalendarCollection",
+    kind: "type",
+    summary: "Named Calendar Item grouping with source-owned appearance and write availability",
+    importPath: SDK_PACKAGE,
+    signature: "interface CalendarCollection { id: string; title: string; color: string; allowsWrites?: boolean }",
+    fields: ["id", "title", "color", "allowsWrites"],
+    example: 'const collection: CalendarCollection = { id: "work", title: "Work", color: "#2563eb" }',
+    status: "implemented"
+  },
+  {
+    name: "CalendarSchedule",
+    kind: "type",
+    summary: "Explicit timed or all-day Calendar Item schedule",
+    importPath: SDK_PACKAGE,
+    signature: 'type CalendarSchedule = { kind: "timed"; start: string; end: string; timeZone: string } | { kind: "allDay"; startDate: string; endDateExclusive: string }',
+    fields: ["kind", "start", "end", "timeZone", "startDate", "endDateExclusive"],
+    example: 'const schedule: CalendarSchedule = { kind: "allDay", startDate: "2026-08-10", endDateExclusive: "2026-08-11" }',
+    status: "implemented"
+  },
+  {
+    name: "CalendarItem",
+    kind: "type",
+    summary: "Source-independent Event, Appointment, or Time Block",
+    importPath: SDK_PACKAGE,
+    signature: "interface CalendarItem { id: string; collectionId: string; kind: CalendarItemKind; title: string; schedule: CalendarSchedule; notes?: string; location?: string; importance?: CalendarImportance; recurrence?: CalendarRecurrenceRule }",
+    fields: ["id", "collectionId", "kind", "title", "schedule", "notes", "location", "importance", "recurrence"],
+    example: 'const item: CalendarItem = { id: "focus", collectionId: "work", kind: "timeBlock", title: "Focus", schedule: { kind: "timed", start: "2026-08-10T09:00:00Z", end: "2026-08-10T11:00:00Z", timeZone: "UTC" } }',
+    status: "implemented"
+  },
+  {
+    name: "CalendarRecurrenceRule",
+    kind: "type",
+    summary: "Source-owned recurrence rule expanded into concrete occurrences for visible ranges",
+    importPath: SDK_PACKAGE,
+    signature: 'interface CalendarRecurrenceRule { frequency: "daily" | "weekly" | "monthly" | "yearly"; interval?: number; end?: { kind: "until"; date: string } | { kind: "count"; count: number } }',
+    fields: ["frequency", "interval", "end"],
+    example: 'const recurrence: CalendarRecurrenceRule = { frequency: "weekly", end: { kind: "count", count: 12 } }',
+    status: "implemented",
+    notes: ["Calendar Sources expand rules, apply occurrence exceptions and cancellations, and return concrete occurrences for the visible range."]
   },
   {
     name: "WidgetListItem",
